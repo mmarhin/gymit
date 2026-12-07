@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    POLÍTICA DE RED DE LA VARIANTE DE DEPURACIÓN. Es la de publicación
+    (src/main/res/xml/network_security_config.xml) más UNA excepción de
+    desarrollo: la CA del laboratorio del grupo, en debug-overrides.
+
+    Las anclas de debug-overrides sólo se aplican en una app depurable. El
+    anclaje de la clave se sigue comprobando (el backend de prácticas usa la
+    clave anclada), así que esta variante prueba el canal completo. Sirve para
+    probar el funcionamiento; se audita la de publicación.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">localhost</domain>
+        <pin-set expiration="2027-12-31">
+            <!-- ACTUAL: backend/certs/servidor.key -->
+            <pin digest="SHA-256">cbkr6T7yMpcTaKpbYReVeBTwvYrsjEOeWk9ywoD0nJk=</pin>
+            <!-- RESERVA: backend/certs/reserva.key (no se usa hasta la rotación) -->
+            <pin digest="SHA-256">53py48jVL3uXfEn45x4WPgoXeFXGChylMhJExVoVMdg=</pin>
+        </pin-set>
+    </domain-config>
+
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="@raw/ca_gymit" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
