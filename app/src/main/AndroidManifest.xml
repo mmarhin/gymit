@@ -36,10 +36,13 @@
             Única actividad, y exportada porque tiene que estarlo: lleva el
             lanzador y el enlace profundo gymit://entrada/{id}. Lo que entra por
             el enlace se valida (ui/Navegacion.kt) y pasa por la huella.
+            singleTask: un enlace con la app abierta no apila otra instancia,
+            llega por onNewIntent (MainActivity).
         -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:label="@string/app_name"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Gymit">

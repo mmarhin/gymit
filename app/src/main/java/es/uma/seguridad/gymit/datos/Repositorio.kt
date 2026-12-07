@@ -5,7 +5,8 @@ import es.uma.seguridad.gymit.BuildConfig
 import es.uma.seguridad.gymit.Resiliencia
 import es.uma.seguridad.gymit.modelo.*
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
@@ -39,11 +40,12 @@ class Repositorio(
 ) {
 
     /**
-     * Limpieza en curso tras descartar una sesión irrecuperable. Un inicio de
-     * sesión espera a que termine: si no, podría borrar las claves recién creadas.
+     * Iniciar sesión, cerrarla y borrar los datos locales no pueden solaparse:
+     * un borrado tardío destruiría las claves de un inicio de sesión recién
+     * hecho. Se toma el cerrojo ANTES de cambiar de hilo, para que quien llama
+     * con CoroutineStart.UNDISPATCHED lo tenga en el mismo instante.
      */
-    @Volatile
-    var limpiezaPendiente: Job? = null
+    private val operacion = Mutex()
 
     /** En qué punto está la sesión (bloqueada, abierta...). El modelo de vista lo observa. */
     val estadoSesion get() = sesion.estado
@@ -84,9 +86,8 @@ class Repositorio(
      * Inicia sesión, vincula este móvil a la cuenta y deja la sesión pendiente
      * de guardar (la puerta biométrica pedirá la huella para cifrarla).
      */
-    suspend fun iniciarSesion(usuario: String, clave: String): EstadoUi<RespuestaLogin> =
+    suspend fun iniciarSesion(usuario: String, clave: String): EstadoUi<RespuestaLogin> = operacion.withLock {
         withContext(Dispatchers.IO) {
-            limpiezaPendiente?.join()
             /*
              * Sin huella registrada el Keystore no puede crear ni la clave de la
              * sesión ni la del pase. Se comprueba ANTES de enviar la contraseña,
@@ -151,6 +152,7 @@ class Repositorio(
                 EstadoUi.Error(MotivoError.Desconocido)
             }
         }
+    }
 
     /** Un inicio de sesión que se queda a medias no deja nada: ni token en el servidor ni clave de pase. */
     private suspend fun deshacerInicio(token: String) {
@@ -259,10 +261,10 @@ class Repositorio(
      * Keystore (sesión, datos y pase). Lo que estuviera cifrado con ellas y
      * quedara en algún sitio pasa a ser irrecuperable.
      */
-    suspend fun cerrarSesion() {
+    suspend fun cerrarSesion() = operacion.withLock {
         withContext(Dispatchers.IO) {
             sesion.obtenerToken()?.let { cerrarEnServidor(it) }
-            borrarDatosLocales()
+            borrarLocal()
             sesion.cerrarSesion()
         }
     }
@@ -272,7 +274,9 @@ class Repositorio(
      * claves del Keystore. Se usa al cerrar sesión y cuando la sesión guardada
      * resulta irrecuperable (huella nueva o datos alterados).
      */
-    suspend fun borrarDatosLocales() {
+    suspend fun borrarDatosLocales() = operacion.withLock { borrarLocal() }
+
+    private suspend fun borrarLocal() {
         withContext(Dispatchers.IO) {
             try {
                 dao.borrarTodo()

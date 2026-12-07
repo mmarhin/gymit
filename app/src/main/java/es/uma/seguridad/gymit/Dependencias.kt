@@ -4,7 +4,11 @@ import android.content.Context
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import es.uma.seguridad.gymit.datos.*
+import android.net.Uri
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -43,11 +47,35 @@ object Dependencias {
         )
         // Si la sesión guardada resulta irrecuperable (huella nueva, datos alterados),
         // no basta con borrar la sesión: se limpia todo lo local del socio
+        // UNDISPATCHED: el borrado toma el cerrojo del repositorio en este mismo
+        // instante, antes de que el socio pueda volver a iniciar sesión
         sesion.alDescartar = {
-            repositorio.limpiezaPendiente = segundoPlano.launch { repositorio.borrarDatosLocales() }
+            segundoPlano.launch(start = CoroutineStart.UNDISPATCHED) { repositorio.borrarDatosLocales() }
         }
         sesionCreada = sesion
         repositorioCreado = repositorio
+    }
+
+    /**
+     * Enlace profundo (gymit://entrada/{id}) recibido y todavía no abierto. Lo
+     * abre la navegación cuando se compone, es decir, después de la huella.
+     * Vive aquí y no en la actividad para no perderlo si se recrea entre medias.
+     */
+    val enlacePendiente = MutableStateFlow<Uri?>(null)
+
+    /** Tras este tiempo fuera de la app, volver a ella pide la huella otra vez. */
+    const val SEGUNDOS_EN_SEGUNDO_PLANO = 120
+
+    @Volatile private var enSegundoPlanoDesde: Long? = null
+
+    fun alPasarASegundoPlano() {
+        enSegundoPlanoDesde = SystemClock.elapsedRealtime()
+    }
+
+    fun alVolverAlPrimerPlano() {
+        val desde = enSegundoPlanoDesde ?: return
+        enSegundoPlanoDesde = null
+        if (SystemClock.elapsedRealtime() - desde >= SEGUNDOS_EN_SEGUNDO_PLANO * 1000L) sesion.bloquear()
     }
 
     val sesion: SesionLocal get() = checkNotNull(sesionCreada) { "Dependencias sin iniciar" }

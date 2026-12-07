@@ -17,7 +17,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import android.net.Uri
 import androidx.compose.ui.Modifier
+import es.uma.seguridad.gymit.datos.SesionLocal
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,8 +76,13 @@ private val PESTANAS = listOf(
 )
 
 @Composable
-fun Navegacion(vistaModelo: VistaModelo) {
+fun Navegacion(
+    vistaModelo: VistaModelo,
+    enlacePendiente: StateFlow<Uri?>,
+    onEnlaceAbierto: () -> Unit
+) {
     val navController = rememberNavController()
+    val estadoSesion by vistaModelo.estadoSesion.collectAsState()
     val actividad = LocalContext.current as? FragmentActivity
     val estadoLogin by vistaModelo.estadoLogin.collectAsState()
     val estadoLista by vistaModelo.estadoLista.collectAsState()
@@ -90,8 +98,8 @@ fun Navegacion(vistaModelo: VistaModelo) {
     val rutaActual = navController.currentBackStackEntryAsState().value?.destination?.route
 
     /*
-     * Si la sesión se cierra por fuera de la navegación (cancelar en la puerta de
-     * la huella, sesión irrecuperable), se vuelve al acceso. Sólo en la transición
+     * Única vía de vuelta al acceso cuando la sesión se cierra: «Cerrar sesión»,
+     * «Volver a entrar», cancelar en la puerta de la huella o sesión irrecuperable. Sólo en la transición
      * de «había socio» a «no lo hay»: sin sesión desde el principio (por ejemplo,
      * el enlace profundo sin haber entrado) se queda donde está.
      */
@@ -101,6 +109,21 @@ fun Navegacion(vistaModelo: VistaModelo) {
             navController.navigate(Rutas.LOGIN) { popUpTo(0) { inclusive = true } }
         }
         habiaSocio = socio != null
+    }
+
+    /*
+     * Enlace profundo recibido (MainActivity lo guarda y se lo quita a Navigation).
+     * Se abre aquí, cuando la navegación ya existe, que es después de la huella.
+     * Sólo si encaja con un enlace declarado: gymit://entrada/{id} con un entero;
+     * cualquier otra cosa se descarta sin navegar.
+     */
+    val enlace by enlacePendiente.collectAsState()
+    LaunchedEffect(enlace) {
+        val uri = enlace ?: return@LaunchedEffect
+        onEnlaceAbierto()
+        if (navController.graph.hasDeepLink(uri)) {
+            runCatching { navController.navigate(uri) }
+        }
     }
 
     // QR del pase a pantalla completa: mientras se ve, sobra la barra de pestañas
@@ -129,8 +152,10 @@ fun Navegacion(vistaModelo: VistaModelo) {
                     onEntrar = { usuario, clave -> vistaModelo.entrar(usuario, clave) }
                 )
                 // La navegación es un efecto: va en LaunchedEffect, no suelta en el cuerpo del composable
-                LaunchedEffect(estadoLogin) {
-                    if (estadoLogin is EstadoUi.Exito && vistaModelo.haySesion()) {
+                // Se espera a que la sesión esté guardada (huella puesta): mientras tanto la
+                // puerta tapa la navegación y nada debe moverse debajo (brillo, firmas)
+                LaunchedEffect(estadoLogin, estadoSesion) {
+                    if (estadoLogin is EstadoUi.Exito && estadoSesion == SesionLocal.Estado.ABIERTA) {
                         val destino = if (vistaModelo.tieneSelfie()) Rutas.PASE else Rutas.alta(primera = true)
                         navController.navigate(destino) {
                             popUpTo(Rutas.LOGIN) { inclusive = true }
@@ -205,12 +230,8 @@ fun Navegacion(vistaModelo: VistaModelo) {
                     estado = estadoPerfil,
                     onCargar = { vistaModelo.cargarPerfil() },
                     onRehacerSelfie = { navController.navigate(Rutas.alta(primera = false)) },
-                    onSalir = {
-                        vistaModelo.salir()
-                        navController.navigate(Rutas.LOGIN) {
-                            popUpTo(0) { inclusive = true }
-                        }
-                    }
+                    // La vuelta al acceso la hace el LaunchedEffect(socio) de arriba
+                    onSalir = vistaModelo::salir
                 )
             }
 
@@ -259,10 +280,7 @@ fun Navegacion(vistaModelo: VistaModelo) {
             title = { Text("Tu sesión ha caducado") },
             text = { Text("Vuelve a entrar para ver tus datos al día.") },
             confirmButton = {
-                TextButton(onClick = {
-                    vistaModelo.salir()
-                    navController.navigate(Rutas.LOGIN) { popUpTo(0) { inclusive = true } }
-                }) { Text("Volver a entrar") }
+                TextButton(onClick = vistaModelo::salir) { Text("Volver a entrar") }
             },
             dismissButton = { TextButton(onClick = vistaModelo::olvidarAvisoSesion) { Text("Ahora no") } }
         )

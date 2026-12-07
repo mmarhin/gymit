@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import es.uma.seguridad.gymit.datos.Repositorio
 import es.uma.seguridad.gymit.datos.SesionLocal
 import es.uma.seguridad.gymit.modelo.*
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -99,10 +100,28 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
         // huella, o sesión irrecuperable), las pantallas vuelven a su estado inicial
         viewModelScope.launch {
             repositorio.estadoSesion.collect { estado ->
-                if (estado == SesionLocal.Estado.SIN_SESION) reiniciarEstados()
+                when (estado) {
+                    SesionLocal.Estado.SIN_SESION -> reiniciarEstados()
+                    // Bloqueada: lo descifrado y lo descargado no se queda en las pantallas
+                    SesionLocal.Estado.BLOQUEADA -> {
+                        _estadoLista.value = EstadoUi.Reposo
+                        _estadoDetalle.value = EstadoUi.Reposo
+                        _estadoPerfil.value = EstadoUi.Reposo
+                        _selfie.value = null
+                    }
+                    SesionLocal.Estado.ABIERTA -> {
+                        _socio.value = repositorio.socio()
+                        _selfie.value = repositorio.obtenerSelfie()
+                        _selfieComprobado.value = true
+                    }
+                    SesionLocal.Estado.PENDIENTE_DE_GUARDAR -> Unit
+                }
             }
         }
     }
+
+    /** En qué punto está la sesión: la navegación espera a ABIERTA para salir del acceso. */
+    val estadoSesion: StateFlow<SesionLocal.Estado> = repositorio.estadoSesion
 
     private fun reiniciarEstados() {
         _estadoLogin.value = EstadoUi.Reposo
@@ -168,7 +187,11 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
      * el selfie y destruye las tres claves del Keystore (Bloque III).
      */
     fun salir() {
-        viewModelScope.launch {
+        // Sin socio, la navegación vuelve al acceso en el acto; el borrado sigue
+        _socio.value = null
+        // UNDISPATCHED: el repositorio toma su cerrojo ya, antes de que el socio
+        // pueda volver a iniciar sesión mientras se borra lo anterior
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             repositorio.cerrarSesion()
             reiniciarEstados()
         }
