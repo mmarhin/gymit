@@ -2,7 +2,6 @@ package es.uma.seguridad.gymit.datos
 
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.UserNotAuthenticatedException
-import android.util.Base64
 import es.uma.seguridad.gymit.modelo.EstadoPase
 import es.uma.seguridad.gymit.modelo.Pase
 import es.uma.seguridad.gymit.modelo.VIGENCIA_PASE_SEGUNDOS
@@ -27,7 +26,36 @@ import java.security.SecureRandom
    pide el dedo; el pase anterior ya no vale para nada porque ha caducado.
    ========================================================================== */
 
-class GeneradorPase(private val aleatorio: SecureRandom = SecureRandom()) {
+/** Lo que devuelve un intento de firma: la firma DER, o por qué no se ha podido. */
+sealed interface Firma {
+    class Hecha(val der: ByteArray) : Firma
+    /** La ventana de 120 s tras la huella ha caducado. */
+    data object SinHuellaReciente : Firma
+    /** La clave no existe o se ha invalidado (huella nueva). */
+    data object ClaveNoValida : Firma
+}
+
+/** La firma de verdad: la clave gymit_pase del Android Keystore (Cripto.kt). */
+fun firmarConKeystore(mensaje: String): Firma = try {
+    Firma.Hecha(Cripto.firmarPase(mensaje))
+} catch (e: UserNotAuthenticatedException) {
+    Firma.SinHuellaReciente
+} catch (e: KeyPermanentlyInvalidatedException) {
+    // Se ha registrado una huella nueva: la clave ya no sirve para nadie
+    Firma.ClaveNoValida
+} catch (e: Exception) {
+    Registro.w("GeneradorPase", "No se ha podido firmar: ${e.javaClass.simpleName}")
+    Firma.ClaveNoValida
+}
+
+/**
+ * @param firmar quién firma. En la app, el Keystore; en las pruebas unitarias,
+ *   una función falsa, para probar la lógica del pase sin dispositivo.
+ */
+class GeneradorPase(
+    private val firmar: (String) -> Firma = ::firmarConKeystore,
+    private val aleatorio: SecureRandom = SecureRandom()
+) {
 
     private var periodoActual = -1L
     private var usuarioActual = ""
@@ -43,22 +71,19 @@ class GeneradorPase(private val aleatorio: SecureRandom = SecureRandom()) {
         // Nonce y firma nuevos en cada periodo, y también si cambia el socio
         if (periodo != periodoActual || usuario != usuarioActual || paseActual == null) {
             val contenido = ContenidoPase(usuario, emitido, nuevoNonce())
-            val mensaje = FormatoPase.mensajeAFirmar(contenido)
-            val firma = try {
-                Cripto.firmarPase(mensaje)
-            } catch (e: UserNotAuthenticatedException) {
-                paseActual = null
-                return EstadoPase.Bloqueado
-            } catch (e: KeyPermanentlyInvalidatedException) {
-                // Se ha registrado una huella nueva: la clave ya no existe para nadie
-                paseActual = null
-                return EstadoPase.ClaveInvalidada
-            } catch (e: Exception) {
-                Registro.w("GeneradorPase", "No se ha podido firmar: ${e.javaClass.simpleName}")
-                paseActual = null
-                return EstadoPase.ClaveInvalidada
+            val der = when (val f = firmar(FormatoPase.mensajeAFirmar(contenido))) {
+                is Firma.Hecha -> f.der
+                Firma.SinHuellaReciente -> {
+                    paseActual = null
+                    return EstadoPase.Bloqueado
+                }
+                Firma.ClaveNoValida -> {
+                    paseActual = null
+                    return EstadoPase.ClaveInvalidada
+                }
             }
-            val firma64 = Base64.encodeToString(firma, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            // java.util.Base64 (y no android.util) para poder probarlo en la JVM
+            val firma64 = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(der)
             periodoActual = periodo
             usuarioActual = usuario
             paseActual = Pase(FormatoPase.componer(contenido, firma64), emitido, restantes)
