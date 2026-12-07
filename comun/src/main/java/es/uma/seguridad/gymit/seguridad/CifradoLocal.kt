@@ -34,10 +34,20 @@ object CifradoLocal {
     private fun almacen(): KeyStore = KeyStore.getInstance(ALMACEN).apply { load(null) }
 
     /**
+     * La condición de uso de una clave se fija al crearla y no se puede cambiar.
+     * Por eso va dentro del nombre real de la clave: pedir el mismo alias con
+     * otra condición da otra clave, en lugar de usar en silencio la que ya había
+     * (y creer que el dato está protegido por el desbloqueo cuando no lo está).
+     */
+    private fun aliasReal(alias: String, terminalDesbloqueado: Boolean) =
+        if (terminalDesbloqueado) "$alias.desbloqueado" else alias
+
+    /**
      * La clave del alias, creándola la primera vez.
      * @param terminalDesbloqueado sólo utilizable con el terminal desbloqueado.
      */
-    private fun clave(alias: String, terminalDesbloqueado: Boolean): SecretKey {
+    private fun clave(aliasPedido: String, terminalDesbloqueado: Boolean): SecretKey {
+        val alias = aliasReal(aliasPedido, terminalDesbloqueado)
         (almacen().getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val generador = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ALMACEN)
         generador.init(
@@ -61,9 +71,9 @@ object CifradoLocal {
      * lo cifrado con ella es irrecuperable y se lanza IllegalStateException en
      * lugar de generar una clave nueva que sólo serviría para fallar.
      */
-    fun descifrar(alias: String, paquete: ByteArray): ByteArray {
+    fun descifrar(alias: String, paquete: ByteArray, terminalDesbloqueado: Boolean): ByteArray {
         require(paquete.size > BYTES_NONCE) { "Paquete demasiado corto" }
-        val clave = (almacen().getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        val clave = (almacen().getEntry(aliasReal(alias, terminalDesbloqueado), null) as? KeyStore.SecretKeyEntry)?.secretKey
             ?: throw IllegalStateException("No existe la clave $alias")
         val cifrador = Cipher.getInstance(TRANSFORMACION).apply {
             init(Cipher.DECRYPT_MODE, clave, GCMParameterSpec(BITS_ETIQUETA, paquete, 0, BYTES_NONCE))
@@ -75,10 +85,14 @@ object CifradoLocal {
     fun cifrarTexto(alias: String, texto: String, terminalDesbloqueado: Boolean): String =
         Base64.encodeToString(cifrar(alias, texto.toByteArray(Charsets.UTF_8), terminalDesbloqueado), Base64.NO_WRAP)
 
-    fun descifrarTexto(alias: String, paquete: String): String =
-        String(descifrar(alias, Base64.decode(paquete, Base64.NO_WRAP)), Charsets.UTF_8)
+    fun descifrarTexto(alias: String, paquete: String, terminalDesbloqueado: Boolean): String =
+        String(descifrar(alias, Base64.decode(paquete, Base64.NO_WRAP), terminalDesbloqueado), Charsets.UTF_8)
 
+    /** Borra la clave del alias, con cualquiera de las dos condiciones. */
     fun borrar(alias: String) {
-        almacen().deleteEntry(alias)
+        almacen().apply {
+            deleteEntry(aliasReal(alias, false))
+            deleteEntry(aliasReal(alias, true))
+        }
     }
 }

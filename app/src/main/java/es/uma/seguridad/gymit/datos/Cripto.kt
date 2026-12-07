@@ -112,11 +112,11 @@ object Cripto {
     // La implementación es común a las dos apps: comun/.../seguridad/CifradoLocal.kt
     fun cifrarDatos(claro: ByteArray): ByteArray = CifradoLocal.cifrar(ALIAS_DATOS, claro, terminalDesbloqueado = true)
 
-    fun descifrarDatos(paquete: ByteArray): ByteArray = CifradoLocal.descifrar(ALIAS_DATOS, paquete)
+    fun descifrarDatos(paquete: ByteArray): ByteArray = CifradoLocal.descifrar(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
 
     fun cifrarTexto(texto: String): String = CifradoLocal.cifrarTexto(ALIAS_DATOS, texto, terminalDesbloqueado = true)
 
-    fun descifrarTexto(paquete: String): String = CifradoLocal.descifrarTexto(ALIAS_DATOS, paquete)
+    fun descifrarTexto(paquete: String): String = CifradoLocal.descifrarTexto(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
 
     /* ----------------------------------------------------------------------
        LA CLAVE DEL PASE: la credencial de acceso al gimnasio.
@@ -160,8 +160,9 @@ object Cripto {
        BORRADO
        ---------------------------------------------------------------------- */
 
+    /** Borra la clave del alias (CifradoLocal borra también la variante «.desbloqueado» de los datos). */
     fun borrar(alias: String) {
-        almacen().deleteEntry(alias)
+        CifradoLocal.borrar(alias)
     }
 
     /** Al cerrar sesión: sin clave, lo cifrado que pudiera quedar es irrecuperable. */

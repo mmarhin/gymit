@@ -118,8 +118,11 @@ fun Navegacion(
      * cualquier otra cosa se descarta sin navegar.
      */
     val enlace by enlacePendiente.collectAsState()
-    LaunchedEffect(enlace) {
+    LaunchedEffect(enlace, estadoSesion) {
         val uri = enlace ?: return@LaunchedEffect
+        // Con la sesión recién iniciada y sin guardar, la navegación está bajo la
+        // puerta: el enlace espera a que el socio ponga el dedo
+        if (estadoSesion == SesionLocal.Estado.PENDIENTE_DE_GUARDAR) return@LaunchedEffect
         onEnlaceAbierto()
         if (navController.graph.hasDeepLink(uri)) {
             runCatching { navController.navigate(uri) }

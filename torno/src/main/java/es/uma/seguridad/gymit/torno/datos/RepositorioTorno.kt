@@ -143,7 +143,7 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
     private fun leer(campo: String): String? {
         val guardado = preferencias.getString(campo, null) ?: return null
         return try {
-            CifradoLocal.descifrarTexto(ALIAS, guardado)
+            CifradoLocal.descifrarTexto(ALIAS, guardado, terminalDesbloqueado = false)
         } catch (e: Exception) {
             // Ilegible (clave borrada o fichero tocado): se descarta y hay que volver a entrar
             preferencias.edit().clear().commit()

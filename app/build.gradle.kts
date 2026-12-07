@@ -102,6 +102,8 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization)
     implementation(libs.lifecycle.viewmodel.compose)
+    // Saber cuándo la app entera pasa a segundo plano (bloqueo de la sesión)
+    implementation(libs.lifecycle.process)
     implementation(libs.navigation.compose)
     implementation(libs.androidx.compose.material.icons.extended)
     // Generación del código QR del pase

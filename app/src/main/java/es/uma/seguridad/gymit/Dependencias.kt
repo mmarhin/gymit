@@ -5,6 +5,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import es.uma.seguridad.gymit.datos.*
 import android.net.Uri
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -54,6 +57,13 @@ object Dependencias {
         }
         sesionCreada = sesion
         repositorioCreado = repositorio
+
+        // El ciclo de vida de toda la app, no de una actividad: ni un giro ni otra
+        // actividad que tape a MainActivity cuentan como «salir de la app»
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStop(owner: LifecycleOwner) = alPasarASegundoPlano()
+            override fun onStart(owner: LifecycleOwner) = alVolverAlPrimerPlano()
+        })
     }
 
     /**
@@ -68,11 +78,11 @@ object Dependencias {
 
     @Volatile private var enSegundoPlanoDesde: Long? = null
 
-    fun alPasarASegundoPlano() {
+    private fun alPasarASegundoPlano() {
         enSegundoPlanoDesde = SystemClock.elapsedRealtime()
     }
 
-    fun alVolverAlPrimerPlano() {
+    private fun alVolverAlPrimerPlano() {
         val desde = enSegundoPlanoDesde ?: return
         enSegundoPlanoDesde = null
         if (SystemClock.elapsedRealtime() - desde >= SEGUNDOS_EN_SEGUNDO_PLANO * 1000L) sesion.bloquear()

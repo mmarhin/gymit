@@ -92,10 +92,6 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     init {
-        viewModelScope.launch {
-            _selfie.value = repositorio.obtenerSelfie()
-            _selfieComprobado.value = true
-        }
         // Si la sesión se cierra por fuera de este modelo (cancelar en la puerta de la
         // huella, o sesión irrecuperable), las pantallas vuelven a su estado inicial
         viewModelScope.launch {
@@ -191,9 +187,10 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
         _socio.value = null
         // UNDISPATCHED: el repositorio toma su cerrojo ya, antes de que el socio
         // pueda volver a iniciar sesión mientras se borra lo anterior
+        // Los estados los reinicia el collect de estadoSesion al llegar SIN_SESION,
+        // no esta corrutina: si no, pisaría un inicio de sesión que ya haya empezado
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             repositorio.cerrarSesion()
-            reiniciarEstados()
         }
     }
 }

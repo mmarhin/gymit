@@ -86,17 +86,6 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        Dependencias.alVolverAlPrimerPlano()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        // Un giro o el modo oscuro también pasan por onStop: eso no es salir de la app
-        if (!isChangingConfigurations) Dependencias.alPasarASegundoPlano()
-    }
-
     /**
      * El enlace se guarda para abrirlo después de la huella y se quita del
      * intent de la actividad. Si se le dejara a Navigation, al venir con
