@@ -1,0 +1,30 @@
+# Reglas de conservación propias de Gymit (P3.3, paso 6).
+# Cada regla dice por qué existe. Las de la plataforma y las que traen las
+# bibliotecas (Retrofit, OkHttp, kotlinx.serialization, Room, AndroidX) se
+# aplican solas: están en configuration.txt, no aquí.
+
+# 1. Las anotaciones y firmas genéricas: Retrofit lee en ejecución los métodos
+#    de ApiServicio (@GET, @Path...) y sus tipos genéricos para saber qué
+#    deserializar. Sin esto, R8 las quita y las llamadas fallan.
+-keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
+
+# 2. El modelo de datos que viaja en JSON. kotlinx.serialization empareja por
+#    nombre, así que se conservan las clases del modelo y sus campos. Precio,
+#    declarado en el documento de diseño: en el artefacto el modelo de datos se
+#    lee entero con sus nombres de verdad.
+-keep,allowobfuscation,allowshrinking class es.uma.seguridad.gymit.modelo.** { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class es.uma.seguridad.gymit.** {
+    *** Companion;
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# 3. Room: la base de datos se instancia por reflexión a partir de la clase
+#    generada (BaseDatos_Impl). Se usa Room (datos/BaseDatos.kt), así que la
+#    regla se queda.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# 4. La que NO se pone, a propósito:
+#    -keep class es.uma.seguridad.gymit.Resiliencia { *; }
+#    No se usa por reflexión y R8 la renombra sin romper nada. Ponerla
+#    escribiría en claro en el artefacto el nombre de la medida y de sus
+#    métodos, que es justo lo que busca quien quiere quitarla.

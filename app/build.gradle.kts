@@ -1,3 +1,21 @@
+import java.io.FileInputStream
+import java.util.Properties
+
+/*
+ * Firma del artefacto publicado (P3.3, paso 1 y apartado 6.1).
+ *
+ * La clave del grupo vive en claves-grupo.jks y su contraseña en
+ * claves.properties, los dos en la raíz del proyecto y los dos fuera de git
+ * (.gitignore). Quien clone el repositorio puede construir la variante de
+ * publicación igualmente: sale sin firmar, y es lo correcto, porque la clave no
+ * está y no debe estar. La custodia se explica en docs/DISENO_SEGURIDAD.md, 4.1.
+ */
+val propsClaves = Properties().apply {
+    val fichero = rootProject.file("claves.properties")
+    if (fichero.exists()) FileInputStream(fichero).use { load(it) }
+}
+val hayClaveDeGrupo = propsClaves.getProperty("almacen")?.let { rootProject.file(it).exists() } == true
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -14,27 +32,42 @@ android {
         applicationId = "es.uma.seguridad.gymit"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "3.0-bloque3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildFeatures {
+        compose = true
+        // BuildConfig.DEBUG: los registros y el interceptor de red sólo existen en depuración
+        buildConfig = true
+    }
+
+    signingConfigs {
+        if (hayClaveDeGrupo) {
+            create("publicacion") {
+                storeFile = rootProject.file(propsClaves.getProperty("almacen"))
+                storePassword = propsClaves.getProperty("clave_almacen")
+                keyAlias = propsClaves.getProperty("alias")
+                keyPassword = propsClaves.getProperty("clave_alias")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            if (hayClaveDeGrupo) signingConfig = signingConfigs.getByName("publicacion")
+            // R8 sobre TODA la aplicación, no sólo sobre las librerías (sin packageScope).
+            // Las reglas propias, cada una con su motivo, están en src/main/keepRules/.
+            optimization {
+                enable = true
+            }
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
-    }
-    buildFeatures {
-        compose = true
     }
 }
 
@@ -64,6 +97,9 @@ dependencies {
     implementation(libs.camerax.camera2)
     implementation(libs.camerax.lifecycle)
     implementation(libs.camerax.view)
+    // Huella: abre la sesión cifrada y desbloquea la clave que firma el pase
+    implementation(libs.biometric)
+    implementation(libs.fragment.ktx)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)

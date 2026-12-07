@@ -43,3 +43,13 @@ recon/
 # Sistema operativo
 .DS_Store
 Thumbs.db
+
+# Firma del artefacto publicado (P3.3): la clave del grupo y su contraseña NUNCA van al repositorio
+claves.properties
+claves-*.jks
+release-*.apk
+variables.sh
+variables.ps1
+
+# Material criptográfico del backend: certs/ se entrega en el paquete, no en git
+backend/certs/

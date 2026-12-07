@@ -1,3 +1,13 @@
+import java.io.FileInputStream
+import java.util.Properties
+
+// Misma clave de grupo que la app del socio: ver app/build.gradle.kts
+val propsClaves = Properties().apply {
+    val fichero = rootProject.file("claves.properties")
+    if (fichero.exists()) FileInputStream(fichero).use { load(it) }
+}
+val hayClaveDeGrupo = propsClaves.getProperty("almacen")?.let { rootProject.file(it).exists() } == true
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -17,22 +27,37 @@ android {
         applicationId = "es.uma.seguridad.gymit.torno"
         minSdk = 30
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 3
+        versionName = "3.0-bloque3"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    signingConfigs {
+        if (hayClaveDeGrupo) {
+            create("publicacion") {
+                storeFile = rootProject.file(propsClaves.getProperty("almacen"))
+                storePassword = propsClaves.getProperty("clave_almacen")
+                keyAlias = propsClaves.getProperty("alias")
+                keyPassword = propsClaves.getProperty("clave_alias")
+            }
+        }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            if (hayClaveDeGrupo) signingConfig = signingConfigs.getByName("publicacion")
+            optimization {
+                enable = true
+            }
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
-    }
-    buildFeatures {
-        compose = true
     }
 }
 
@@ -50,6 +75,7 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx)
     implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
     implementation(libs.kotlinx.serialization)
     // Lectura del QR: CameraX para la imagen y zxing para descodificarla
     implementation(libs.camerax.camera2)
