@@ -29,6 +29,8 @@ android {
         targetSdk = 37
         versionCode = 3
         versionName = "3.0-bloque3"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -83,4 +85,6 @@ dependencies {
     implementation(libs.camerax.view)
     implementation(libs.zxing.core)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.espresso.core)
 }
