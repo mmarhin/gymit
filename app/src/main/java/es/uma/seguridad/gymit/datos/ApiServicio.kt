@@ -1,6 +1,7 @@
 package es.uma.seguridad.gymit.datos
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import es.uma.seguridad.gymit.BuildConfig
 import es.uma.seguridad.gymit.modelo.*
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
@@ -10,32 +11,39 @@ import retrofit2.Retrofit
 import retrofit2.http.*
 
 /* ==========================================================================
-   EL ACCESO AL BACKEND
-   Teoría: sesión 2.5.5 (red) y 2.4.5 (corrutinas).
+   EL ACCESO AL BACKEND (P3.2)
 
-   AVISO: el backend sirve por HTTP SIN CIFRAR. Es deliberado: en la práctica
-   P3.2 interceptarás este tráfico con un proxy y después aplicarás TLS y
-   anclaje de certificados para ver la diferencia con tus propios ojos.
+   Todo va por HTTPS a https://localhost:8443/. El puerto del ordenador llega
+   al móvil por «adb reverse tcp:8443 tcp:8443», en el emulador y en un móvil
+   por USB, así que la dirección no cambia con la red (en P3.2 el guion usaba
+   la IP de la red local, y había que rehacer el certificado cada vez que el
+   router la cambiaba).
+
+   La política de red NO está aquí: está en res/xml/network_security_config.xml
+   (tráfico en claro prohibido, confianza sólo en la CA del grupo para
+   localhost, y anclaje de la clave del servidor con una clave de reserva).
+   Es declarativa a propósito: la aplica el sistema a cualquier conexión de la
+   app, la hayamos escrito nosotros o una biblioteca. No hay CertificatePinner
+   de OkHttp: un segundo anclaje en código sería otro sitio que mantener, y si
+   quedara a medias el artefacto llevaría un anclaje muerto que confundiría a
+   quien lo audite.
    ========================================================================== */
 
-/**
- * La interfaz describe la API: una función por endpoint. Retrofit genera en
- * tiempo de ejecución la clase que hace las peticiones de verdad, así que aquí
- * no hay ni una línea de código de red.
- *
- * Todas son `suspend`, de modo que sólo pueden llamarse desde una corrutina y
- * nunca bloquean el hilo de la interfaz.
- */
 interface ApiServicio {
 
-    /** El cuerpo se serializa a JSON a partir de la clase de datos. */
     @POST("api/login")
     suspend fun login(@Body peticion: PeticionLogin): RespuestaLogin
 
-    /**
-     * La cabecera de autorización viaja como parámetro: quien llame tiene que
-     * componer el valor "Bearer <token>". Lo hace el Repositorio.
-     */
+    @POST("api/logout")
+    suspend fun cerrarSesion(@Header("Authorization") autorizacion: String)
+
+    /** Registra la clave pública con la que este móvil firma los pases. */
+    @POST("api/dispositivo")
+    suspend fun registrarDispositivo(
+        @Header("Authorization") autorizacion: String,
+        @Body peticion: PeticionDispositivo
+    )
+
     @GET("api/elementos")
     suspend fun entradas(@Header("Authorization") autorizacion: String): RespuestaEntradas
 
@@ -52,58 +60,28 @@ interface ApiServicio {
 object ClienteRed {
 
     /**
-     * Dirección del backend.
-     *
-     *   Emulador de Android            http://10.0.2.2:8080/
-     *   Dispositivo físico en tu red   http://<IP_de_tu_ordenador>:8080/
-     *
-     * El emulador tiene su propia interfaz de red: dentro de él, localhost es
-     * el propio emulador y no tu ordenador. De ahí el 10.0.2.2.
-     *
-     * PARA EL CUADERNO: esta dirección queda escrita en el artefacto y se
-     * recupera decompilándolo, tal como comprobaste en la práctica P2.1.
-     * ¿Es eso un problema? ¿Y si en lugar de una dirección fuera una clave?
+     * Tiene que coincidir con el <domain> de network_security_config.xml y con
+     * un nombre del certificado del servidor (backend/generar_certificado.sh
+     * pone localhost, 127.0.0.1 y 10.0.2.2).
      */
-    const val BASE_URL = "http://localhost:8080/"
+    const val BASE_URL = "https://localhost:8443/"
 
     fun crear(): ApiServicio {
+        val constructor = OkHttpClient.Builder()
 
-        /*
-         * El interceptor de registro imprime en logcat cada petición y cada
-         * respuesta. Con nivel BODY imprime también el cuerpo, así que en la
-         * petición de acceso saldrán el usuario y la contraseña en claro.
-         *
-         * Es comodísimo mientras se desarrolla y es un desastre si llega a la
-         * versión publicada.
-         *
-         * PARA EL CUADERNO: ¿qué ocurriría si este interceptor se publicase?
-         * ¿Quién podría leer esos registros, y con qué privilegios? Se retoma
-         * en la sesión 3.6.
-         */
-        val registro = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BODY
+        // P3.3 paso 5b: el interceptor sólo existe en depuración, y en BASIC
+        // (método, URL, código y tamaño; nunca cabeceras ni cuerpos)
+        if (BuildConfig.DEBUG) {
+            constructor.addInterceptor(
+                HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC }
+            )
         }
 
-        /*
-         * El cliente HTTP se construye UNA VEZ y lo hereda toda la aplicación.
-         * Es la idea de la sesión 2.5.4: cuando en P3.2 se añada el anclaje de
-         * certificados se tocará sólo aquí, y ninguna pantalla se entera.
-         */
-        val cliente = OkHttpClient.Builder()
-            .addInterceptor(registro)
-            .build()
-
-        /*
-         * ignoreUnknownKeys = true evita que la aplicación se caiga si el
-         * servidor añade un campo que nosotros no conocemos. Es tolerancia
-         * razonable, y no debe confundirse con validar la respuesta, que es
-         * otra cosa y se trata en la sesión 2.5.5.
-         */
         val json = Json { ignoreUnknownKeys = true }
 
         return Retrofit.Builder()
             .baseUrl(BASE_URL)
-            .client(cliente)
+            .client(constructor.build())
             .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
             .build()
             .create(ApiServicio::class.java)

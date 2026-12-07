@@ -21,8 +21,6 @@ data class Lectura(val veredicto: Veredicto, val hora: Long)
 
 class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() {
 
-    private val validador = ValidadorPase(socios = { repositorio.socios })
-
     private val _pantalla = MutableStateFlow(if (repositorio.haySesion()) Pantalla.Escaner else Pantalla.Acceso)
     val pantalla: StateFlow<Pantalla> = _pantalla.asStateFlow()
 
@@ -45,10 +43,6 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
     @Volatile private var validando = false
     private var ocultar: Job? = null
 
-    init {
-        if (repositorio.haySesion()) viewModelScope.launch { cargarSocios() }
-    }
-
     fun entrar(usuario: String, clave: String) {
         viewModelScope.launch {
             _acceso.value = EstadoAcceso(cargando = true)
@@ -60,18 +54,6 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
                 is Resultado.Error -> _acceso.value = EstadoAcceso(error = r.mensaje)
             }
         }
-    }
-
-    /** Pide la lista de socios; si falla, lo avisa y devuelve false. */
-    private suspend fun cargarSocios(): Boolean {
-        val r = repositorio.cargarSocios()
-        if (r is Resultado.Error) {
-            _aviso.value = r.mensaje
-            if (!repositorio.haySesion()) _pantalla.value = Pantalla.Acceso
-            return false
-        }
-        _aviso.value = null
-        return true
     }
 
     /**
@@ -91,26 +73,20 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
         validando = true
 
         viewModelScope.launch {
-            // Si la lista de socios no se pudo cargar (sin red al arrancar, servidor
-            // caído), se vuelve a pedir ahora: si no, todo pase saldría como socio
-            // desconocido hasta reiniciar la app
-            if (repositorio.socios.isEmpty() && !cargarSocios()) {
-                validando = false
+            // Decide el servidor: firma, caducidad y uso único (POST /api/pases/validar)
+            val veredicto = repositorio.validar(texto)
+            validando = false
+            if (veredicto == null) {
+                _lectura.value = null
+                _acceso.value = EstadoAcceso(error = "La sesión del torno ha caducado. Vuelve a entrar.")
+                _pantalla.value = Pantalla.Acceso
                 return@launch
             }
-            val veredicto = validador.validar(texto)
             _lectura.value = Lectura(veredicto, ahora)
-            validando = false
             ocultar?.cancel()
             ocultar = viewModelScope.launch {
                 delay(VERDICTO_EN_PANTALLA_MS)
                 _lectura.value = null
-            }
-            if (!repositorio.registrar(veredicto)) {
-                ocultar?.cancel()
-                _lectura.value = null
-                _acceso.value = EstadoAcceso(error = "La sesión del torno ha caducado. Vuelve a entrar.")
-                _pantalla.value = Pantalla.Acceso
             }
         }
     }
@@ -141,7 +117,7 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
     }
 
     fun salir() {
-        repositorio.salir()
+        viewModelScope.launch { repositorio.salir() }
         _lectura.value = null
         _registro.value = null
         _pantalla.value = Pantalla.Acceso

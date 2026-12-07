@@ -3,6 +3,7 @@ package es.uma.seguridad.gymit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import es.uma.seguridad.gymit.datos.Repositorio
+import es.uma.seguridad.gymit.datos.SesionLocal
 import es.uma.seguridad.gymit.modelo.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,7 +82,7 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
      * está mirando: al salir de la pantalla del pase, se para a los cinco
      * segundos y deja de generar códigos.
      */
-    val pase: StateFlow<Pase?> = flow {
+    val pase: StateFlow<EstadoPase?> = flow {
         while (true) {
             val ahora = System.currentTimeMillis()
             emit(repositorio.paseActual(ahora))
@@ -94,6 +95,23 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
             _selfie.value = repositorio.obtenerSelfie()
             _selfieComprobado.value = true
         }
+        // Si la sesión se cierra por fuera de este modelo (cancelar en la puerta de la
+        // huella, o sesión irrecuperable), las pantallas vuelven a su estado inicial
+        viewModelScope.launch {
+            repositorio.estadoSesion.collect { estado ->
+                if (estado == SesionLocal.Estado.SIN_SESION) reiniciarEstados()
+            }
+        }
+    }
+
+    private fun reiniciarEstados() {
+        _estadoLogin.value = EstadoUi.Reposo
+        _estadoLista.value = EstadoUi.Reposo
+        _estadoDetalle.value = EstadoUi.Reposo
+        _estadoPerfil.value = EstadoUi.Reposo
+        _socio.value = null
+        _selfie.value = null
+        _sesionRechazada.value = false
     }
 
     /** ¿Hay sesión guardada? Decide la pantalla con la que arranca la app. */
@@ -146,20 +164,13 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
      * Reposo. Lo segundo no es decorativo: si el estado de acceso se quedara
      * en Exito, la navegación volvería a entrar sola en la lista.
      *
-     * PARA EL CUADERNO: además del estado del modelo de vista y del token,
-     * ¿qué otros rastros del usuario quedan en el dispositivo? Haz la lista
-     * antes de seguir y compruébala en la sección 5.5.
+     * El repositorio revoca el token en el servidor, borra la copia local y
+     * el selfie y destruye las tres claves del Keystore (Bloque III).
      */
     fun salir() {
         viewModelScope.launch {
             repositorio.cerrarSesion()
-            _estadoLogin.value = EstadoUi.Reposo
-            _estadoLista.value = EstadoUi.Reposo
-            _estadoDetalle.value = EstadoUi.Reposo
-            _estadoPerfil.value = EstadoUi.Reposo
-            _socio.value = null
-            _selfie.value = null
-            _sesionRechazada.value = false
+            reiniciarEstados()
         }
     }
 }

@@ -17,18 +17,17 @@ import kotlinx.serialization.Serializable
 data class PeticionLogin(
     val usuario: String,
     val clave: String
-)
+) {
+    override fun toString() = "PeticionLogin(usuario=$usuario, clave=<oculta>)"
+}
 
 /**
  * Respuesta de POST /api/login.
  *
- * ATENCIÓN — sesión 2.4.3: esta clase guarda un token de sesión y, por ser una
- * clase de datos, el compilador le genera un toString() que incluye TODOS los
- * campos. Si en algún momento se registra este objeto, o aparece en el mensaje
- * de una excepción, el token sale completo en logcat.
- *
- * En Repositorio.kt hay una línea que lo registra a propósito, y en la sección
- * 5.1 de la práctica lo verás con tus propios ojos. En P3.1 lo corregirás.
+ * Guarda un token, así que su toString() NO es el que genera el compilador
+ * para una clase de datos (que incluiría todos los campos): si alguien registra
+ * este objeto, o acaba en el mensaje de una excepción, el token no sale. En el
+ * Bloque II Repositorio.kt lo registraba entero en logcat (P2.2, sección 5.1).
  */
 @Serializable
 data class RespuestaLogin(
@@ -36,7 +35,9 @@ data class RespuestaLogin(
     val usuario: String,
     val nombre: String,
     val rol: String
-)
+) {
+    override fun toString() = "RespuestaLogin(usuario=$usuario, rol=$rol, token=<oculto>)"
+}
 
 /**
  * Una entrada al gimnasio, tal como la devuelve GET /api/elementos.
@@ -118,10 +119,32 @@ const val VIGENCIA_PASE_SEGUNDOS = es.uma.seguridad.gymit.pase.FormatoPase.VIGEN
  * El selfie del alta: dónde está el fichero y una versión que cambia cada vez
  * que se sustituye, para que la interfaz sepa que tiene que volver a leerlo.
  */
-data class Selfie(
-    val ruta: String,
+class Selfie(
+    /** El JPEG ya descifrado. En disco sólo está cifrado (datos/AlmacenSelfie.kt). */
+    val jpeg: ByteArray,
     val version: Long
 )
+
+/** Cuerpo de POST /api/dispositivo: la clave pública del pase, SubjectPublicKeyInfo DER en base64. */
+@Serializable
+data class PeticionDispositivo(
+    @SerialName("clave_publica") val clavePublica: String
+)
+
+/**
+ * Lo que la pantalla del pase puede enseñar. El pase sólo existe si la clave
+ * del Keystore ha podido firmarlo, y eso exige huella reciente.
+ */
+sealed interface EstadoPase {
+    /** Firmado y listo para enseñar. */
+    data class Listo(val pase: Pase) : EstadoPase
+
+    /** La ventana de la huella ha caducado: hay que volver a poner el dedo. */
+    data object Bloqueado : EstadoPase
+
+    /** La clave ya no sirve (huella nueva registrada, o no existe): hay que volver a entrar. */
+    data object ClaveInvalidada : EstadoPase
+}
 
 /* --------------------------------------------------------------------------
    ESTADOS DE LA INTERFAZ

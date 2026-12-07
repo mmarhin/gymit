@@ -3,37 +3,50 @@ package es.uma.seguridad.gymit.datos
 import android.content.Context
 import es.uma.seguridad.gymit.modelo.Selfie
 import java.io.File
+import java.security.MessageDigest
 
 /* ==========================================================================
-   EL SELFIE DEL ALTA
+   EL SELFIE DEL ALTA, CIFRADO (P3.1)
 
-   Guarda la foto que el socio se hace con la cámara frontal al darse de alta.
-   El torno la mostrará para comprobar que quien entra es el titular.
+   La foto que el socio se hace con la cámara frontal al darse de alta. Va en
+   el directorio privado de la aplicación (files/selfie/), nunca en la galería,
+   y ahora CIFRADA con la clave gymit_datos (AES-256-GCM, Android Keystore).
 
-   Va en el directorio privado de la aplicación (files/selfie/), nunca en la
-   galería, y una por usuario.
+   El nombre del fichero tampoco dice de quién es: es el SHA-256 del usuario,
+   no el usuario en claro (en el Bloque II era files/selfie/<usuario>.jpg).
 
-   AVISO: el fichero se escribe SIN CIFRAR, como el resto de datos locales del
-   Bloque II. Con adb y la aplicación depurable se saca con
-       adb exec-out run-as es.uma.seguridad.gymit cat files/selfie/<usuario>.jpg
-   En la práctica P3.1 se cifrará con una clave del Android Keystore.
+   Lo que no cubre: mientras se muestra, la imagen descifrada está en la
+   memoria del proceso; y la clave no exige huella, sólo terminal
+   desbloqueado (ver Cripto.kt). Escrito en el documento de diseño, 2 y 5.
    ========================================================================== */
 
 class AlmacenSelfie(contexto: Context) {
 
     private val carpeta = File(contexto.filesDir, CARPETA)
 
-    private fun fichero(usuario: String) = File(carpeta, "$usuario.jpg")
+    private fun fichero(usuario: String) = File(carpeta, "${resumen(usuario)}.bin")
 
     fun guardar(usuario: String, jpeg: ByteArray): Selfie {
         carpeta.mkdirs()
         val destino = fichero(usuario)
-        destino.writeBytes(jpeg)
-        return Selfie(destino.absolutePath, destino.lastModified())
+        // Se escribe en uno temporal y se renombra: nunca queda un fichero a medias
+        val temporal = File(carpeta, "${destino.name}.tmp")
+        temporal.writeBytes(Cripto.cifrarDatos(jpeg))
+        temporal.renameTo(destino)
+        return Selfie(jpeg, destino.lastModified())
     }
 
-    fun obtener(usuario: String): Selfie? =
-        fichero(usuario).takeIf { it.exists() }?.let { Selfie(it.absolutePath, it.lastModified()) }
+    /** El selfie descifrado, o null si no hay o si ya no se puede descifrar (clave borrada). */
+    fun obtener(usuario: String): Selfie? {
+        val origen = fichero(usuario).takeIf { it.exists() } ?: return null
+        return try {
+            Selfie(Cripto.descifrarDatos(origen.readBytes()), origen.lastModified())
+        } catch (e: Exception) {
+            Registro.w("AlmacenSelfie", "Selfie ilegible: ${e.javaClass.simpleName}")
+            origen.delete()
+            null
+        }
+    }
 
     fun borrar(usuario: String) {
         fichero(usuario).delete()
@@ -41,5 +54,10 @@ class AlmacenSelfie(contexto: Context) {
 
     companion object {
         const val CARPETA = "selfie"
+
+        /** SHA-256 en hexadecimal: identifica al propietario sin escribir su nombre en disco. */
+        fun resumen(texto: String): String =
+            MessageDigest.getInstance("SHA-256").digest(texto.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
     }
 }

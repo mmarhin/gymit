@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,13 +59,18 @@ import es.uma.seguridad.gymit.ui.theme.GymitTema
 fun PantallaPase(
     socio: Socio?,
     selfie: Selfie?,
-    pase: Pase?,
+    estadoPase: EstadoPase?,
     selfieComprobado: Boolean,
     ampliado: Boolean,
     onAmpliar: (Boolean) -> Unit,
-    onHacerSelfie: () -> Unit
+    onHacerSelfie: () -> Unit,
+    onDesbloquear: () -> Unit,
+    avisoDesbloqueo: String?
 ) {
     BrilloMaximo()
+    // Sólo hay pase si la clave del Keystore ha podido firmarlo (huella en los últimos 120 s)
+    val pase = (estadoPase as? EstadoPase.Listo)?.pase
+    LaunchedEffect(pase == null) { if (pase == null) onAmpliar(false) }
 
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -84,8 +90,10 @@ fun PantallaPase(
             Spacer(Modifier.height(8.dp))
 
             TarjetaPase(
-                pase = pase,
+                estadoPase = estadoPase,
                 onAmpliar = { onAmpliar(true) },
+                onDesbloquear = onDesbloquear,
+                avisoDesbloqueo = avisoDesbloqueo,
                 modifier = Modifier.padding(horizontal = 20.dp)
             )
 
@@ -122,8 +130,15 @@ fun PantallaPase(
 }
 
 @Composable
-private fun TarjetaPase(pase: Pase?, onAmpliar: () -> Unit, modifier: Modifier = Modifier) {
+private fun TarjetaPase(
+    estadoPase: EstadoPase?,
+    onAmpliar: () -> Unit,
+    onDesbloquear: () -> Unit,
+    avisoDesbloqueo: String?,
+    modifier: Modifier = Modifier
+) {
     val colores = GymitTema.colores
+    val pase = (estadoPase as? EstadoPase.Listo)?.pase
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -153,16 +168,47 @@ private fun TarjetaPase(pase: Pase?, onAmpliar: () -> Unit, modifier: Modifier =
                     .padding(16.dp),
                 contentAlignment = Alignment.Center
             ) {
-                if (pase != null) {
-                    CodigoQr(pase)
-                } else {
-                    CircularProgressIndicator(color = colores.marca)
+                when (estadoPase) {
+                    is EstadoPase.Listo -> CodigoQr(estadoPase.pase)
+                    EstadoPase.Bloqueado -> PaseBloqueado(
+                        texto = "Pon el dedo para ver tu pase",
+                        aviso = avisoDesbloqueo,
+                        boton = "Desbloquear",
+                        onPulsar = onDesbloquear
+                    )
+                    EstadoPase.ClaveInvalidada -> PaseBloqueado(
+                        texto = "Tu pase ya no es válido en este móvil (¿has registrado una huella nueva?). " +
+                            "Cierra sesión y vuelve a entrar para vincularlo otra vez.",
+                        aviso = null,
+                        boton = null,
+                        onPulsar = {}
+                    )
+                    null -> CircularProgressIndicator(color = colores.marca)
                 }
             }
 
             Spacer(Modifier.height(22.dp))
 
             CuentaAtras(pase, texto = colores.onMarca, acento = colores.marcaAcento, aviso = colores.avisoSobreMarca)
+        }
+    }
+}
+
+/** Lo que se ve en lugar del QR mientras la clave del pase está bloqueada. */
+@Composable
+private fun PaseBloqueado(texto: String, aviso: String?, boton: String?, onPulsar: () -> Unit) {
+    val colores = GymitTema.colores
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Icon(Icons.Outlined.Fingerprint, contentDescription = null, tint = colores.marca, modifier = Modifier.size(56.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(texto, color = colores.qrModulo, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyLarge)
+        if (boton != null) {
+            Spacer(Modifier.height(16.dp))
+            Button(onClick = onPulsar) { Text(boton) }
+        }
+        if (aviso != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(aviso, color = colores.avisoSobreQr, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

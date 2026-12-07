@@ -1,5 +1,9 @@
 package es.uma.seguridad.gymit.datos
 
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.UserNotAuthenticatedException
+import android.util.Base64
+import es.uma.seguridad.gymit.modelo.EstadoPase
 import es.uma.seguridad.gymit.modelo.Pase
 import es.uma.seguridad.gymit.modelo.VIGENCIA_PASE_SEGUNDOS
 import es.uma.seguridad.gymit.pase.ContenidoPase
@@ -7,54 +11,67 @@ import es.uma.seguridad.gymit.pase.FormatoPase
 import java.security.SecureRandom
 
 /* ==========================================================================
-   EL PASE DE ACCESO
+   EL PASE DE ACCESO, FIRMADO (Bloque III)
 
-   Genera el texto que va dentro del QR que el socio enseña en el torno. El
-   formato está en el módulo :comun (pase/FormatoPase.kt), porque lo comparte
-   con la app del torno, que es quien lo lee:
+       gymit:v2:<usuario>:<emitido>:<nonce>:<firma>
 
-       gymit:v1:<usuario>:<emitido>:<nonce>
+   La firma la hace la clave gymit_pase del Android Keystore (Cripto.kt), que
+   sólo firma si ha habido huella en los últimos 120 segundos. Su parte
+   pública la tiene el servidor, que es quien verifica cada pase en el torno.
+   Sin el móvil del socio y su dedo no se puede fabricar un pase válido: ni
+   cambiando el usuario, ni copiando el formato, ni con la contraseña.
 
-   - emitido: el segundo (hora Unix) en que empezó el periodo actual. El torno
-     rechazará los pases con más de 30 segundos.
-   - nonce: 16 bytes aleatorios, nuevos en cada periodo, para que el torno
-     pueda rechazar un pase que ya se ha usado.
-
-   AVISO: el pase va SIN FIRMAR. Cualquiera que conozca el formato puede
-   fabricar uno válido para otro socio con sólo cambiar el usuario. Es el
-   punto de partida del Bloque III: allí se añadirá una firma hecha con una
-   clave del Android Keystore, ligada a la huella, y el servidor la verificará.
+   Cada periodo de 30 s se firma UNA vez y se guarda: el QR no cambia en cada
+   redibujado y no se gasta una firma por segundo. Si al empezar un periodo la
+   ventana de la huella ha caducado, el estado pasa a Bloqueado y la pantalla
+   pide el dedo; el pase anterior ya no vale para nada porque ha caducado.
    ========================================================================== */
 
 class GeneradorPase(private val aleatorio: SecureRandom = SecureRandom()) {
 
     private var periodoActual = -1L
     private var usuarioActual = ""
-    private var nonceActual = ""
+    private var paseActual: Pase? = null
 
-    /**
-     * El pase vigente en el instante [ahoraMs]. Dentro del mismo periodo de 30
-     * segundos devuelve siempre el mismo contenido, así que el QR no cambia en
-     * cada redibujado; sólo baja la cuenta atrás.
-     */
     @Synchronized
-    fun pase(usuario: String, ahoraMs: Long): Pase {
+    fun pase(usuario: String, ahoraMs: Long): EstadoPase {
         val segundos = ahoraMs / 1000
         val periodo = segundos / VIGENCIA_PASE_SEGUNDOS
-        // Nonce nuevo en cada periodo y también si cambia el socio: si no, quien
-        // entra tras otro socio en el mismo periodo heredaría su nonce y el torno
-        // tomaría su pase por uno ya usado
-        if (periodo != periodoActual || usuario != usuarioActual) {
+        val emitido = periodo * VIGENCIA_PASE_SEGUNDOS
+        val restantes = (emitido + VIGENCIA_PASE_SEGUNDOS - segundos).toInt()
+
+        // Nonce y firma nuevos en cada periodo, y también si cambia el socio
+        if (periodo != periodoActual || usuario != usuarioActual || paseActual == null) {
+            val contenido = ContenidoPase(usuario, emitido, nuevoNonce())
+            val mensaje = FormatoPase.mensajeAFirmar(contenido)
+            val firma = try {
+                Cripto.firmarPase(mensaje)
+            } catch (e: UserNotAuthenticatedException) {
+                paseActual = null
+                return EstadoPase.Bloqueado
+            } catch (e: KeyPermanentlyInvalidatedException) {
+                // Se ha registrado una huella nueva: la clave ya no existe para nadie
+                paseActual = null
+                return EstadoPase.ClaveInvalidada
+            } catch (e: Exception) {
+                Registro.w("GeneradorPase", "No se ha podido firmar: ${e.javaClass.simpleName}")
+                paseActual = null
+                return EstadoPase.ClaveInvalidada
+            }
+            val firma64 = Base64.encodeToString(firma, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
             periodoActual = periodo
             usuarioActual = usuario
-            nonceActual = nuevoNonce()
+            paseActual = Pase(FormatoPase.componer(contenido, firma64), emitido, restantes)
         }
-        val emitido = periodo * VIGENCIA_PASE_SEGUNDOS
-        return Pase(
-            contenido = FormatoPase.componer(ContenidoPase(usuario, emitido, nonceActual)),
-            emitido = emitido,
-            segundosRestantes = (emitido + VIGENCIA_PASE_SEGUNDOS - segundos).toInt()
-        )
+        return EstadoPase.Listo(paseActual!!.copy(segundosRestantes = restantes))
+    }
+
+    /** Al cerrar sesión o cambiar de socio no debe quedar ningún pase firmado en memoria. */
+    @Synchronized
+    fun olvidar() {
+        periodoActual = -1L
+        usuarioActual = ""
+        paseActual = null
     }
 
     private fun nuevoNonce(): String {

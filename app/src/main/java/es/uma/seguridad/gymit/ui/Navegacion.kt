@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -73,6 +75,7 @@ private val PESTANAS = listOf(
 @Composable
 fun Navegacion(vistaModelo: VistaModelo) {
     val navController = rememberNavController()
+    val actividad = LocalContext.current as? FragmentActivity
     val estadoLogin by vistaModelo.estadoLogin.collectAsState()
     val estadoLista by vistaModelo.estadoLista.collectAsState()
     val estadoDetalle by vistaModelo.estadoDetalle.collectAsState()
@@ -113,7 +116,7 @@ fun Navegacion(vistaModelo: VistaModelo) {
                 )
                 // La navegación es un efecto: va en LaunchedEffect, no suelta en el cuerpo del composable
                 LaunchedEffect(estadoLogin) {
-                    if (estadoLogin is EstadoUi.Exito) {
+                    if (estadoLogin is EstadoUi.Exito && vistaModelo.haySesion()) {
                         val destino = if (vistaModelo.tieneSelfie()) Rutas.PASE else Rutas.alta(primera = true)
                         navController.navigate(destino) {
                             popUpTo(Rutas.LOGIN) { inclusive = true }
@@ -127,6 +130,7 @@ fun Navegacion(vistaModelo: VistaModelo) {
                 arguments = listOf(navArgument("primera") { type = NavType.BoolType; defaultValue = false })
             ) { entrada ->
                 val primera = entrada.arguments?.getBoolean("primera") ?: false
+                VentanaSegura()
                 PantallaAlta(
                     nombre = socio?.nombre ?: "",
                     esAlta = primera,
@@ -144,20 +148,34 @@ fun Navegacion(vistaModelo: VistaModelo) {
             }
 
             composable(Rutas.PASE) {
+                VentanaSegura()
                 val pase by vistaModelo.pase.collectAsState()
                 val selfieComprobado by vistaModelo.selfieComprobado.collectAsState()
+                var avisoDesbloqueo by remember { mutableStateOf<String?>(null) }
                 PantallaPase(
                     socio = socio,
                     selfie = selfie,
-                    pase = pase,
+                    estadoPase = pase,
                     selfieComprobado = selfieComprobado,
                     ampliado = qrAmpliado,
                     onAmpliar = { qrAmpliado = it },
-                    onHacerSelfie = { navController.navigate(Rutas.alta(primera = false)) }
+                    onHacerSelfie = { navController.navigate(Rutas.alta(primera = false)) },
+                    onDesbloquear = {
+                        // Abre la ventana de 120 s de la clave del pase; el siguiente segundo ya firma
+                        actividad?.let {
+                            pedirHuella(
+                                it, "Tu pase", "Pon el dedo para enseñar tu pase",
+                                onCorrecta = { avisoDesbloqueo = null },
+                                onFallo = { mensaje -> avisoDesbloqueo = mensaje }
+                            )
+                        }
+                    },
+                    avisoDesbloqueo = avisoDesbloqueo
                 )
             }
 
             composable(Rutas.HISTORIAL) {
+                VentanaSegura()
                 PantallaHistorial(
                     estado = estadoLista,
                     onRecargar = { vistaModelo.cargarEntradas() },
@@ -166,6 +184,7 @@ fun Navegacion(vistaModelo: VistaModelo) {
             }
 
             composable(Rutas.PERFIL) {
+                VentanaSegura()
                 PantallaPerfil(
                     socio = socio,
                     selfie = selfie,
@@ -186,7 +205,15 @@ fun Navegacion(vistaModelo: VistaModelo) {
                 arguments = listOf(navArgument("id") { type = NavType.IntType }),
                 deepLinks = listOf(navDeepLink { uriPattern = "gymit://entrada/{id}" })
             ) { entrada ->
+                /*
+                 * P3.3 paso 4. El id puede venir de fuera (cualquier app puede lanzar
+                 * el enlace). NavType.IntType ya descarta lo que no es un entero; el
+                 * rango (1..999999999) lo comprueba el repositorio antes de ir a la red,
+                 * y que la entrada sea del socio lo comprueba el servidor. El título no
+                 * enseña el valor recibido.
+                 */
                 val id = entrada.arguments?.getInt("id") ?: 0
+                VentanaSegura()
                 PantallaDetalle(
                     id = id,
                     estado = estadoDetalle,

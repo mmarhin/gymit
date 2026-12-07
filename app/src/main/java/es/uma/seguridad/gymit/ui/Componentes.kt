@@ -80,14 +80,14 @@ fun generarQr(contenido: String, modulo: Color, fondo: Color, lado: Int = 512): 
 }
 
 /**
- * Lee el selfie del disco fuera del hilo principal. Vuelve a leerlo cuando
+ * Descodifica el selfie (ya descifrado por el repositorio) fuera del hilo principal. Vuelve a leerlo cuando
  * cambia la versión, es decir, cuando el socio se hace una foto nueva.
  */
 @Composable
 fun rememberSelfie(selfie: Selfie?): ImageBitmap? {
-    val imagen by produceState<ImageBitmap?>(null, selfie?.ruta, selfie?.version) {
+    val imagen by produceState<ImageBitmap?>(null, selfie?.version) {
         value = selfie?.let {
-            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(it.ruta)?.asImageBitmap() }
+            withContext(Dispatchers.IO) { BitmapFactory.decodeByteArray(it.jpeg, 0, it.jpeg.size)?.asImageBitmap() }
         }
     }
     return imagen

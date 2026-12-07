@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android 12 y posteriores (P3.3, paso 3 y 5c).
+
+    allowBackup="false" cierra la copia en la nube, pero en algunos fabricantes
+    NO cierra la transferencia directa a un móvil nuevo; y si falta la sección
+    de un modo, ese modo copia todo. Por eso las dos secciones excluyen todo lo
+    que la app guarda: la sesión cifrada, el historial y el selfie. Aunque
+    viajaran, irían cifrados con claves del Keystore que no salen del móvil,
+    así que en el destino serían ilegibles; se excluyen igualmente.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="root" path="." />
+        <exclude domain="external" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="root" path="." />
+        <exclude domain="external" path="." />
+    </device-transfer>
+</data-extraction-rules>

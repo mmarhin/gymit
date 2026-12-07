@@ -1,49 +1,52 @@
 package es.uma.seguridad.gymit.torno.datos
 
 import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import es.uma.seguridad.gymit.torno.BuildConfig
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.http.*
 
 /* ==========================================================================
-   EL TORNO CONTRA EL BACKEND COMÚN
+   EL TORNO CONTRA EL BACKEND DE GYMIT (Bloque III)
 
-   El torno es un dispositivo del gimnasio: entra con una cuenta de personal y
-   usa el mismo backend que la app del socio, sin modificarlo (P2.3: «el
-   backend no cambia»). De él necesita tres cosas:
+   El torno es un dispositivo del gimnasio que entra con una cuenta de
+   personal. En el Bloque II decidía él si un pase valía; ahora NO decide:
+   manda el texto del QR al servidor, que tiene la clave pública del móvil de
+   cada socio y comprueba firma, caducidad y uso único
+   (POST /api/pases/validar). El servidor apunta además la entrada en el
+   historial del socio, que en el Bloque II no era posible.
 
-   - POST /api/login            entrar con la cuenta de personal
-   - GET  /api/admin/usuarios   saber qué socios existen y cómo se llaman
-   - POST/GET /api/elementos    apuntar cada acceso y consultar el registro
-
-   Limitación del backend común: POST /api/elementos guarda el elemento en la
-   lista del dueño del token. El torno no tiene el token del socio, así que el
-   acceso queda en el registro del TORNO, no en el historial del socio. El
-   historial de cada socio con sus entradas reales llega con Supabase en el
-   Bloque III, cuando sea el servidor quien valide el pase y apunte la entrada.
-
-   Igual que la app del socio, habla por HTTP sin cifrar (P3.2).
+   Por HTTPS, con la misma política de red que la app del socio
+   (res/xml/network_security_config.xml).
    ========================================================================== */
 
 @Serializable
-data class PeticionLogin(val usuario: String, val clave: String)
+data class PeticionLogin(val usuario: String, val clave: String) {
+    override fun toString() = "PeticionLogin(usuario=$usuario, clave=<oculta>)"
+}
 
 @Serializable
-data class RespuestaLogin(val token: String, val usuario: String, val nombre: String, val rol: String)
+data class RespuestaLogin(val token: String, val usuario: String, val nombre: String, val rol: String) {
+    override fun toString() = "RespuestaLogin(usuario=$usuario, rol=$rol, token=<oculto>)"
+}
 
 @Serializable
-data class Cuenta(val usuario: String, val nombre: String, val rol: String = "")
+data class PeticionValidar(val pase: String, val torno: String)
 
+/** La decisión del servidor sobre un pase. */
 @Serializable
-data class RespuestaCuentas(val usuarios: List<Cuenta>)
+data class RespuestaValidar(
+    val concedido: Boolean = false,
+    val motivo: String? = null,
+    val usuario: String? = null,
+    val nombre: String? = null
+)
 
-@Serializable
-data class NuevoAcceso(val titulo: String, val contenido: String)
-
-/** Un acceso del registro del torno. En el backend común es un «elemento». */
+/** Un acceso del registro del torno. */
 @Serializable
 data class Acceso(val id: Int = 0, val titulo: String = "", val contenido: String = "", val fecha: String = "")
 
@@ -55,25 +58,31 @@ interface ApiTorno {
     @POST("api/login")
     suspend fun login(@Body peticion: PeticionLogin): RespuestaLogin
 
-    @GET("api/admin/usuarios")
-    suspend fun cuentas(@Header("Authorization") autorizacion: String): RespuestaCuentas
+    @POST("api/logout")
+    suspend fun cerrarSesion(@Header("Authorization") autorizacion: String)
 
-    @POST("api/elementos")
-    suspend fun registrar(@Header("Authorization") autorizacion: String, @Body acceso: NuevoAcceso): Acceso
+    @POST("api/pases/validar")
+    suspend fun validar(@Header("Authorization") autorizacion: String, @Body peticion: PeticionValidar): RespuestaValidar
 
-    @GET("api/elementos")
+    @GET("api/torno/registro")
     suspend fun registro(@Header("Authorization") autorizacion: String): RespuestaAccesos
 }
 
 object ClienteRed {
 
-    /** La misma dirección que la app del socio: el puerto 8080 del ordenador llega por adb reverse. */
-    const val BASE_URL = "http://localhost:8080/"
+    /** La misma dirección que la app del socio: el puerto llega por adb reverse. */
+    const val BASE_URL = "https://localhost:8443/"
 
-    fun crear(): ApiTorno = Retrofit.Builder()
-        .baseUrl(BASE_URL)
-        .client(OkHttpClient())
-        .addConverterFactory(Json { ignoreUnknownKeys = true }.asConverterFactory("application/json".toMediaType()))
-        .build()
-        .create(ApiTorno::class.java)
+    fun crear(): ApiTorno {
+        val constructor = OkHttpClient.Builder()
+        if (BuildConfig.DEBUG) {
+            constructor.addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
+        }
+        return Retrofit.Builder()
+            .baseUrl(BASE_URL)
+            .client(constructor.build())
+            .addConverterFactory(Json { ignoreUnknownKeys = true }.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(ApiTorno::class.java)
+    }
 }

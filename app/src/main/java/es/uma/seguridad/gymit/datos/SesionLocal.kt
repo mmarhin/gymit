@@ -2,83 +2,145 @@ package es.uma.seguridad.gymit.datos
 
 import android.content.Context
 import android.content.SharedPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.crypto.Cipher
 
 /* ==========================================================================
-   LA SESIÓN DEL USUARIO
-   Teoría: sesión 2.2.5 (almacenamiento) y 2.5.5 (persistencia).
+   LA SESIÓN DEL SOCIO, CIFRADA (P3.1)
+   Teoría: sesión 3.3, diapositivas 19 y 20.
 
-   Guarda el token de sesión y el nombre de usuario para que la aplicación
-   recuerde quién ha entrado entre un arranque y el siguiente.
+   En el disco sólo hay un campo: token, usuario, nombre y rol empaquetados y
+   cifrados con la clave gymit_sesion, que exige la huella en cada uso. Un solo
+   campo porque cada operación criptográfica es una huella: cuatro campos
+   serían cuatro huellas.
 
-   AVISO: aquí se guarda SIN NINGUNA PROTECCIÓN, a propósito. En la sección 5
-   de la práctica vas a leer este mismo fichero desde adb y verás el token en
-   texto claro. En la práctica P3.1 lo sustituirás por una clave del almacén
-   del sistema (Android Keystore).
+   La sesión se ABRE una vez por arranque, con la huella, y desde ahí vive en
+   memoria mientras la app está en marcha. El precio, escrito en el documento
+   de diseño (apartado 5): el token descifrado está en la memoria del proceso.
+   El cifrado protege el disco, no el proceso.
+
+   El resto de la aplicación (Repositorio, VistaModelo) usa las mismas
+   funciones de lectura de siempre y no sabe nada de esto.
    ========================================================================== */
 
 class SesionLocal(contexto: Context) {
 
-    /**
-     * SharedPreferences es un fichero XML dentro del directorio privado de la
-     * aplicación. MODE_PRIVATE significa que ninguna otra aplicación puede
-     * leerlo... siempre que nadie tenga acceso al dispositivo con adb y la
-     * aplicación sea depurable. Ésa es exactamente la suposición que vamos a
-     * romper en la sección 5.
-     */
     private val preferencias: SharedPreferences =
         contexto.getSharedPreferences(NOMBRE_FICHERO, Context.MODE_PRIVATE)
 
+    enum class Estado {
+        /** No hay nada guardado: hay que iniciar sesión. */
+        SIN_SESION,
+
+        /** Se acaba de iniciar sesión y falta la huella para guardarla cifrada. */
+        PENDIENTE_DE_GUARDAR,
+
+        /** Hay sesión guardada pero todavía no se ha abierto con la huella. */
+        BLOQUEADA,
+
+        /** Abierta: los datos están en memoria y la app puede trabajar. */
+        ABIERTA
+    }
+
+    private val _estado = MutableStateFlow(
+        if (preferencias.contains(CLAVE_DATOS)) Estado.BLOQUEADA else Estado.SIN_SESION
+    )
+    val estado: StateFlow<Estado> = _estado.asStateFlow()
+
+    private class Datos(val token: String, val usuario: String, val nombre: String, val rol: String)
+
+    @Volatile
+    private var enMemoria: Datos? = null
+
+    /* ----------------------------------------------------------------------
+       LO QUE VE EL RESTO DE LA APLICACIÓN
+       ---------------------------------------------------------------------- */
+
     /**
-     * Guarda la sesión: cuatro cadenas, en claro, en un XML.
-     *
-     * apply() escribe en memoria y vuelca a disco en segundo plano. La
-     * alternativa, commit(), escribe de forma síncrona y devuelve si ha ido
-     * bien; aquí no hace falta y bloquearía el hilo que llama.
+     * Deja la sesión en memoria y marca que falta guardarla. No puede cifrar
+     * aquí: la clave exige la huella, y esto se llama desde una corrutina del
+     * repositorio, sin pantalla. La puerta biométrica verá el estado y pedirá
+     * el dedo.
      */
     fun guardarSesion(token: String, usuario: String, nombre: String, rol: String) {
-        preferencias.edit()
-            .putString(CLAVE_TOKEN, token)
-            .putString(CLAVE_USUARIO, usuario)
-            .putString(CLAVE_NOMBRE, nombre)
-            .putString(CLAVE_ROL, rol)
-            .apply()
+        enMemoria = Datos(token, usuario, nombre, rol)
+        _estado.value = Estado.PENDIENTE_DE_GUARDAR
     }
 
-    /**
-     * Devuelve el token, o null si no hay sesión.
-     *
-     * Fíjate en el tipo: String?, con interrogación. Es la garantía de la
-     * sesión 2.4.2. Quien llame a esta función está obligado por el compilador
-     * a decidir qué pasa cuando no hay token, y no puede olvidarse.
-     */
-    fun obtenerToken(): String? = preferencias.getString(CLAVE_TOKEN, null)
+    fun obtenerToken(): String? = enMemoria?.token
+    fun obtenerUsuario(): String? = enMemoria?.usuario
+    fun obtenerNombre(): String? = enMemoria?.nombre
+    fun obtenerRol(): String? = enMemoria?.rol
+    fun haySesion(): Boolean = enMemoria != null
 
-    /** El usuario de la sesión, o null. Sirve para saber de quién son los datos locales. */
-    fun obtenerUsuario(): String? = preferencias.getString(CLAVE_USUARIO, null)
-
-    /** Nombre completo y rol, para saludar al socio sin volver a preguntar al servidor. */
-    fun obtenerNombre(): String? = preferencias.getString(CLAVE_NOMBRE, null)
-
-    fun obtenerRol(): String? = preferencias.getString(CLAVE_ROL, null)
-
-    /**
-     * Borra los datos de sesión de ESTE fichero.
-     *
-     * clear() vacía el XML entero, así que después la aplicación ya no está
-     * autenticada. Otra cosa es que no quede nada del usuario en el
-     * dispositivo: eso lo comprobarás tú en la sección 5.5.
-     */
     fun cerrarSesion() {
-        preferencias.edit().clear().apply()
+        enMemoria = null
+        preferencias.edit().clear().commit()
+        try {
+            Cripto.borrar(Cripto.ALIAS_SESION)
+        } catch (e: Exception) {
+            Registro.w("SesionLocal", "No se ha podido borrar la clave: ${e.javaClass.simpleName}")
+        }
+        _estado.value = Estado.SIN_SESION
     }
 
-    fun haySesion(): Boolean = obtenerToken() != null
+    /* ----------------------------------------------------------------------
+       LO QUE USA LA PUERTA BIOMÉTRICA
+
+       El cifrador no se usa aquí: se crea, se entrega al diálogo del sistema
+       y vuelve utilizable sólo si la huella es buena. Quien impone la
+       condición es el hardware, no un if de esta clase.
+       ---------------------------------------------------------------------- */
+
+    fun cifradorParaGuardar(): Cipher = Cripto.cifradorSesionParaCifrar()
+
+    fun cifradorParaAbrir(): Cipher =
+        Cripto.cifradorSesionParaDescifrar(
+            preferencias.getString(CLAVE_DATOS, null) ?: throw IllegalStateException("No hay sesión guardada")
+        )
+
+    /** Termina de guardar con EL cifrador que devuelve el diálogo, no con uno nuevo. */
+    fun completarGuardado(cifrador: Cipher) {
+        val d = enMemoria ?: return
+        val claro = listOf(d.token, d.usuario, d.nombre, d.rol).joinToString(SEPARADOR_CAMPOS)
+        preferencias.edit().putString(CLAVE_DATOS, Cripto.empaquetar(cifrador, claro)).commit()
+        _estado.value = Estado.ABIERTA
+    }
+
+    /**
+     * Termina de abrir. Devuelve false si los datos ya no se pueden recuperar
+     * (paquete alterado, o clave invalidada por una huella nueva) y en ese caso
+     * los descarta: no hay nada que reintentar.
+     */
+    fun completarApertura(cifrador: Cipher): Boolean {
+        val paquete = preferencias.getString(CLAVE_DATOS, null) ?: return false
+        return try {
+            val campos = Cripto.desempaquetar(cifrador, paquete).split(SEPARADOR_CAMPOS)
+            require(campos.size == 4)
+            enMemoria = Datos(campos[0], campos[1], campos[2], campos[3])
+            _estado.value = Estado.ABIERTA
+            true
+        } catch (e: Exception) {
+            Registro.w("SesionLocal", "Sesión irrecuperable: ${e.javaClass.simpleName}")
+            descartarSesionIrrecuperable()
+            false
+        }
+    }
+
+    /**
+     * La clave ya no sirve. Se borran los datos (ilegibles para siempre) y la
+     * propia clave, que puede estar invalidada; si se dejara, el siguiente
+     * inicio de sesión fallaría igual.
+     */
+    fun descartarSesionIrrecuperable() {
+        cerrarSesion()
+    }
 
     companion object {
         const val NOMBRE_FICHERO = "sesion"
-        const val CLAVE_TOKEN = "token"
-        const val CLAVE_USUARIO = "usuario"
-        const val CLAVE_NOMBRE = "nombre"
-        const val CLAVE_ROL = "rol"
+        const val CLAVE_DATOS = "datos"
+        private const val SEPARADOR_CAMPOS = "\u0000"
     }
 }

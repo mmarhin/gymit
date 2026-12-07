@@ -1,6 +1,8 @@
 package es.uma.seguridad.gymit.datos
 
-import android.util.Log
+import android.util.Base64
+import es.uma.seguridad.gymit.BuildConfig
+import es.uma.seguridad.gymit.Resiliencia
 import es.uma.seguridad.gymit.modelo.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,13 +13,17 @@ import java.io.IOException
    EL REPOSITORIO
    Teoría: sesión 2.5.4 (arquitectura por capas) y 2.4.5 (corrutinas).
 
-   Es la ÚNICA puerta de acceso a los datos. La interfaz no sabe si la
-   información viene de la red o de la base de datos local, y no debe saberlo.
-   Cuando en el Bloque III se añada cifrado o anclaje de certificados se hará
-   aquí y en el cliente de red, nunca en las pantallas.
+   Es la ÚNICA puerta de acceso a los datos. Lo que cambia en el Bloque III se
+   ha hecho aquí y en las clases de datos, no en las pantallas:
 
-   Fíjate en que todo el trabajo va dentro de withContext(Dispatchers.IO): es
-   la regla de la sesión 2.4.5, nada de red ni de disco en el hilo principal.
+   - Al iniciar sesión se crea en el Keystore la clave que firma el pase y se
+     registra su parte pública en el servidor. Sin ese registro no hay pase
+     que el torno acepte, así que si falla, el inicio de sesión falla.
+   - La copia local del historial se guarda cifrada (titulo y contenido) y
+     con el propietario resumido (SHA-256).
+   - Ya no se registra la respuesta del login en logcat (era el token entero).
+   - Al cerrar sesión se avisa al servidor para que revoque el token, se borran
+     las filas locales y el selfie, y se destruyen las tres claves.
    ========================================================================== */
 
 class Repositorio(
@@ -25,13 +31,16 @@ class Repositorio(
     private val sesion: SesionLocal,
     private val dao: EntradaDao,
     private val selfies: AlmacenSelfie,
-    private val generadorPase: GeneradorPase = GeneradorPase()
+    private val generadorPase: GeneradorPase = GeneradorPase(),
+    private val firmaDeLaAppCorrecta: () -> Boolean = { Resiliencia.firmaCorrecta }
 ) {
+
+    /** En qué punto está la sesión (bloqueada, abierta...). El modelo de vista lo observa. */
+    val estadoSesion get() = sesion.estado
 
     /** El socio con la sesión abierta, o null si no hay sesión. */
     fun socio(): Socio? {
         val usuario = sesion.obtenerUsuario() ?: return null
-        if (!sesion.haySesion()) return null
         return Socio(
             usuario = usuario,
             nombre = sesion.obtenerNombre() ?: usuario,
@@ -40,150 +49,134 @@ class Repositorio(
     }
 
     /**
-     * El pase vigente del socio, o null si no hay sesión. No toca la red: el
-     * QR se genera en el móvil, que es lo que permite enseñarlo en el torno
-     * aunque no haya cobertura.
+     * El pase vigente. No toca la red: se firma en el móvil, que es lo que
+     * permite enseñarlo en el torno sin cobertura. Si no hay sesión, null.
      */
-    fun paseActual(ahoraMs: Long = System.currentTimeMillis()): Pase? {
+    fun paseActual(ahoraMs: Long = System.currentTimeMillis()): EstadoPase? {
         val usuario = sesion.obtenerUsuario() ?: return null
         return generadorPase.pase(usuario, ahoraMs)
     }
 
-    /** El selfie del socio con la sesión abierta, si ya se lo ha hecho. */
     suspend fun obtenerSelfie(): Selfie? = withContext(Dispatchers.IO) {
         sesion.obtenerUsuario()?.let { selfies.obtener(it) }
     }
 
     suspend fun guardarSelfie(jpeg: ByteArray): Selfie? = withContext(Dispatchers.IO) {
-        sesion.obtenerUsuario()?.let { selfies.guardar(it, jpeg) }
+        try {
+            sesion.obtenerUsuario()?.let { selfies.guardar(it, jpeg) }
+        } catch (e: Exception) {
+            Registro.error("Repositorio", e)
+            null
+        }
     }
 
     /**
-     * Inicia sesión contra el backend y guarda el token si todo va bien.
-     *
-     * Devuelve un EstadoUi en lugar de lanzar excepciones: el fallo es un
-     * estado más del flujo normal, como se vio en la sesión 2.4.5.
+     * Inicia sesión, vincula este móvil a la cuenta y deja la sesión pendiente
+     * de guardar (la puerta biométrica pedirá la huella para cifrarla).
      */
     suspend fun iniciarSesion(usuario: String, clave: String): EstadoUi<RespuestaLogin> =
         withContext(Dispatchers.IO) {
             try {
                 val respuesta = api.login(PeticionLogin(usuario, clave))
+                if (respuesta.rol != ROL_SOCIO) {
+                    // Las cuentas de personal manejan el torno, no llevan pase
+                    cerrarEnServidor(respuesta.token)
+                    return@withContext EstadoUi.Error(MotivoError.CredencialesNoValidas)
+                }
 
-                /* ----------------------------------------------------------
-                   EL REGISTRO DELIBERADO
+                /*
+                 * Medida de resiliencia (P3.3 paso 8): una copia reempaquetada
+                 * de la app, firmada con otra clave, no puede vincular un móvil.
+                 * En depuración sólo se registra, porque va firmada con la
+                 * clave de depuración y si no no se podría probar nada.
+                 */
+                if (!firmaDeLaAppCorrecta() && !BuildConfig.DEBUG) {
+                    cerrarEnServidor(respuesta.token)
+                    return@withContext EstadoUi.Error(MotivoError.Desconocido)
+                }
 
-                   Esta línea es el ejemplo de la sesión 2.4.3 puesto en una
-                   aplicación de verdad. RespuestaLogin es una clase de datos,
-                   así que su toString() lo genera el compilador e incluye
-                   TODOS los campos... incluido el token.
+                // Credencial de acceso nueva para este móvil: la anterior se destruye
+                val publica = Cripto.nuevaClavePase()
+                generadorPase.olvidar()
+                api.registrarDispositivo(
+                    "Bearer ${respuesta.token}",
+                    PeticionDispositivo(Base64.encodeToString(publica.encoded, Base64.NO_WRAP))
+                )
 
-                   Nadie ha escrito «imprime el token»: han escrito «imprime
-                   el objeto». El resultado es el mismo.
-
-                   En la sección 5.1 lo verás en logcat. Después prueba a
-                   comentar esta línea, vuelve a ejecutar y comprueba que el
-                   token desaparece: así demuestras la causa en lugar de
-                   suponerla.
-                   ---------------------------------------------------------- */
-                Log.d("Repositorio", "Login correcto: $respuesta")
-
+                Registro.d("Repositorio", "Login correcto")
                 sesion.guardarSesion(respuesta.token, respuesta.usuario, respuesta.nombre, respuesta.rol)
                 EstadoUi.Exito(respuesta)
 
             } catch (e: HttpException) {
-                /*
-                 * El servidor ha respondido, pero con un código de error.
-                 * 401 es contraseña incorrecta y 404 usuario inexistente: los
-                 * tratamos IGUAL a propósito, para no confirmar qué cuentas
-                 * existen. Es la idea de la sesión 2.4.5 sobre los mensajes
-                 * que cuentan de más.
-                 */
+                // 401 para usuario inexistente y contraseña mala por igual: el servidor no distingue
                 when (e.code()) {
-                    401, 404 -> EstadoUi.Error(MotivoError.CredencialesNoValidas)
+                    401, 403, 404 -> EstadoUi.Error(MotivoError.CredencialesNoValidas)
                     else -> EstadoUi.Error(MotivoError.Desconocido)
                 }
             } catch (e: IOException) {
-                // No ha habido respuesta: red caída, backend apagado, dirección mal puesta
+                // Sin respuesta: red, backend apagado... o el anclaje rechazando un certificado.
+                // El motivo exacto sólo se escribe en depuración (P3.3 paso 5b).
+                Registro.w("Repositorio", "Fallo de red: ${e.javaClass.simpleName}: ${e.message}")
                 EstadoUi.Error(MotivoError.SinConexion)
             } catch (e: Exception) {
-                /*
-                 * Cualquier otra cosa. Fíjate en lo que NO se hace: no se
-                 * devuelve e.message a la interfaz. Esos mensajes llevan rutas,
-                 * consultas y direcciones de servidor.
-                 */
+                Registro.error("Repositorio", e)
                 EstadoUi.Error(MotivoError.Desconocido)
             }
         }
 
     /**
-     * Descarga las entradas del usuario, guarda una copia local y las devuelve.
-     * Si la red o el servidor fallan, devuelve la copia local en lugar de un
-     * error, marcada para que la pantalla avise de que puede no estar al día.
-     *
-     * Si el servidor rechaza el token (401, por ejemplo porque se ha
-     * reiniciado y ha olvidado las sesiones), devuelve SesionCaducada. No
-     * borra nada: la copia local sigue en el disco hasta que el socio cierre
-     * sesión, igual que antes.
+     * Descarga las entradas, guarda una copia local cifrada y las devuelve. Si
+     * la red falla, devuelve la copia local marcada como tal.
      */
     suspend fun obtenerEntradas(): EstadoUi<Historial> =
         withContext(Dispatchers.IO) {
-
-            /*
-             * El operador ?: de la sesión 2.4.2 en su uso más típico: si no hay
-             * token se sale de la función con un estado de error. No hay !!, no
-             * hay comprobación que se pueda olvidar, y el compilador no deja
-             * continuar con un valor que podría faltar.
-             */
             val token = sesion.obtenerToken()
                 ?: return@withContext EstadoUi.Error(MotivoError.SesionCaducada)
-            val propietario = sesion.obtenerUsuario() ?: ""
+            val propietario = AlmacenSelfie.resumen(sesion.obtenerUsuario() ?: "")
 
             try {
                 val respuesta = api.entradas("Bearer $token")
-
-                // Copia local, marcada con su propietario
-                dao.guardar(
-                    respuesta.entradas.map { entrada ->
+                try {
+                    dao.guardar(respuesta.entradas.map { entrada ->
                         EntradaEntidad(
                             id = entrada.id,
-                            titulo = entrada.titulo,
-                            contenido = entrada.contenido,
+                            titulo = Cripto.cifrarTexto(entrada.titulo),
+                            contenido = Cripto.cifrarTexto(entrada.contenido),
                             fecha = entrada.fecha,
                             propietario = propietario
                         )
-                    }
-                )
-                EstadoUi.Exito(Historial(respuesta.entradas))
+                    })
+                } catch (e: Exception) {
+                    // Sin copia local se sigue funcionando: no es motivo para no enseñar los datos
+                    Registro.error("Repositorio", e)
+                }
+                EstadoUi.Exito(Historial(respuesta.entradas.sortedWith(compareByDescending<Entrada> { it.fecha }.thenByDescending { it.id })))
 
             } catch (e: HttpException) {
-                // Un fallo del servidor no es falta de conexión: sin copia local se dice tal cual
                 if (e.code() == 401) EstadoUi.Error(MotivoError.SesionCaducada)
                 else copiaLocal(propietario, MotivoError.Desconocido)
             } catch (e: IOException) {
+                Registro.w("Repositorio", "Fallo de red: ${e.javaClass.simpleName}: ${e.message}")
                 copiaLocal(propietario, MotivoError.SinConexion)
             } catch (e: Exception) {
+                Registro.error("Repositorio", e)
                 copiaLocal(propietario, MotivoError.Desconocido)
             }
         }
 
     private suspend fun copiaLocal(propietario: String, motivo: MotivoError): EstadoUi<Historial> {
-        /*
-         * Si la red falla recurrimos a la copia local. Éste es el motivo por
-         * el que existe la base de datos, y también el motivo por el que los
-         * datos del usuario están en el disco del dispositivo, sin cifrar,
-         * hasta que alguien los borre.
-         */
-        val copiaLocal = dao.obtenerDe(propietario)
-        return if (copiaLocal.isEmpty()) {
-            EstadoUi.Error(motivo)
-        } else {
-            EstadoUi.Exito(
-                Historial(
-                    entradas = copiaLocal.map { fila -> Entrada(fila.id, fila.titulo, fila.contenido, fila.fecha) },
-                    desdeCopiaLocal = true
-                )
-            )
+        val filas = try {
+            dao.obtenerDe(propietario).map { fila ->
+                Entrada(fila.id, Cripto.descifrarTexto(fila.titulo), Cripto.descifrarTexto(fila.contenido), fila.fecha)
+            }
+        } catch (e: Exception) {
+            // Clave borrada o filas alteradas: GCM no deja descifrar nada tocado. Se descarta la copia.
+            Registro.error("Repositorio", e)
+            dao.borrarDe(propietario)
+            emptyList()
         }
+        return if (filas.isEmpty()) EstadoUi.Error(motivo)
+        else EstadoUi.Exito(Historial(entradas = filas, desdeCopiaLocal = true))
     }
 
     suspend fun obtenerPerfil(): EstadoUi<Perfil> = withContext(Dispatchers.IO) {
@@ -200,8 +193,15 @@ class Repositorio(
         }
     }
 
+    /**
+     * Una entrada concreta. El identificador puede venir de fuera (enlace
+     * profundo gymit://entrada/{id}), así que se valida el rango antes de
+     * preguntar al servidor; que la entrada sea del socio lo comprueba el
+     * servidor, que es donde debe estar (P3.3 paso 4).
+     */
     suspend fun obtenerEntrada(id: Int): EstadoUi<Entrada> =
         withContext(Dispatchers.IO) {
+            if (id !in 1..ID_MAXIMO) return@withContext EstadoUi.Error(MotivoError.Desconocido)
             val token = sesion.obtenerToken()
                 ?: return@withContext EstadoUi.Error(MotivoError.SesionCaducada)
             try {
@@ -216,28 +216,34 @@ class Repositorio(
         }
 
     /**
-     * Cierra la sesión.
-     *
-     * Borra el token y el usuario de las preferencias, que es lo que hace que
-     * la aplicación deje de estar autenticada.
-     *
-     * PARA EL CUADERNO: ¿basta con esto para que no quede nada del usuario en
-     * el dispositivo? Escribe tu respuesta ANTES de seguir y compruébala en la
-     * sección 5.5 de la práctica. Fíjate en qué funciones ofrece el DAO y en
-     * cuáles se están llamando de verdad.
+     * Cierra la sesión sin dejar rastro del socio: el servidor revoca el token,
+     * se borran la copia local y el selfie, y se destruyen las tres claves del
+     * Keystore (sesión, datos y pase). Lo que estuviera cifrado con ellas y
+     * quedara en algún sitio pasa a ser irrecuperable.
      */
     suspend fun cerrarSesion() {
         withContext(Dispatchers.IO) {
-            // P2.2 · 5.6: primero se averigua de quién son las filas locales y se
-            // borran; la sesión se vacía la ÚLTIMA. Al revés, obtenerUsuario()
-            // devolvería null y no se borraría nada. El selfie es un sitio más
-            // donde quedan datos del usuario, así que también se borra.
-            val propietario = sesion.obtenerUsuario()
-            if (propietario != null) {
-                dao.borrarDe(propietario)
-                selfies.borrar(propietario)
-            }
+            sesion.obtenerToken()?.let { cerrarEnServidor(it) }
+            val usuario = sesion.obtenerUsuario()
+            if (usuario != null) selfies.borrar(usuario)
+            dao.borrarTodo()
+            generadorPase.olvidar()
+            Cripto.borrarTodo()
             sesion.cerrarSesion()
         }
+    }
+
+    private suspend fun cerrarEnServidor(token: String) {
+        try {
+            api.cerrarSesion("Bearer $token")
+        } catch (e: Exception) {
+            // Sin red el token caduca solo a las 8 horas (backend); no se bloquea el cierre local
+            Registro.w("Repositorio", "No se ha podido revocar el token: ${e.javaClass.simpleName}")
+        }
+    }
+
+    companion object {
+        const val ROL_SOCIO = "usuario"
+        const val ID_MAXIMO = 999_999_999
     }
 }

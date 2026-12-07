@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    POLÍTICA DE RED (P3.2). Detalle y procedimiento de rotación en
+    docs/DISENO_SEGURIDAD.md, apartado 3.
+
+    1. Nada en claro, en ningún dominio.
+    2. Fuera de localhost, sólo las autoridades del sistema (nunca las que
+       instale el usuario): un proxy con su propia CA no ve nada.
+    3. Para el backend (localhost por adb reverse), sólo la CA del grupo, y
+       además anclaje de la CLAVE del servidor: aunque alguien consiguiera un
+       certificado de esa CA, sin la clave privada del servidor no pasa.
+       Dos pines: el ACTUAL y el de RESERVA, una clave generada y guardada sin
+       usar para poder rotar sin publicar otra versión de la app.
+       La caducidad del pin-set evita que una app vieja se quede sin servicio
+       para siempre si no se actualiza: a partir de esa fecha sólo queda la
+       validación de la cadena con la CA del grupo.
+
+    Sobre la CA del grupo en la variante publicada: está acotada a localhost y
+    combinada con el anclaje. No es un ancla general (base-config sólo confía
+    en las del sistema). Sin ella el grupo auditor no podría ni entrar, porque
+    el backend de la asignatura no tiene un certificado público. Decisión
+    escrita en el documento de diseño (3.3 y 4.1).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">localhost</domain>
+        <trust-anchors>
+            <certificates src="@raw/ca_gymit" />
+        </trust-anchors>
+        <pin-set expiration="2027-12-31">
+            <!-- ACTUAL: backend/certs/servidor.key -->
+            <pin digest="SHA-256">cbkr6T7yMpcTaKpbYReVeBTwvYrsjEOeWk9ywoD0nJk=</pin>
+            <!-- RESERVA: backend/certs/reserva.key (no se usa hasta la rotación) -->
+            <pin digest="SHA-256">53py48jVL3uXfEn45x4WPgoXeFXGChylMhJExVoVMdg=</pin>
+        </pin-set>
+    </domain-config>
+</network-security-config>
