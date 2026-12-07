@@ -149,6 +149,13 @@ fun Navegacion(vistaModelo: VistaModelo) {
 
             composable(Rutas.PASE) {
                 VentanaSegura()
+                LaunchedEffect(Unit) {
+                    if (vistaModelo.consumirAltaPendiente()) {
+                        navController.navigate(Rutas.alta(primera = true)) {
+                            popUpTo(Rutas.PASE) { inclusive = true }
+                        }
+                    }
+                }
                 val pase by vistaModelo.pase.collectAsState()
                 val selfieComprobado by vistaModelo.selfieComprobado.collectAsState()
                 var avisoDesbloqueo by remember { mutableStateOf<String?>(null) }

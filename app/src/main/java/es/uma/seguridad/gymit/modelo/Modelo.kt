@@ -181,6 +181,8 @@ sealed interface EstadoUi<out T> {
 sealed interface MotivoError {
     data object SinConexion : MotivoError
     data object CredencialesNoValidas : MotivoError
+    /** El móvil no tiene ninguna huella fuerte registrada: sin ella no hay claves. */
+    data object SinHuella : MotivoError
     data object SesionCaducada : MotivoError
     data object Desconocido : MotivoError
 }

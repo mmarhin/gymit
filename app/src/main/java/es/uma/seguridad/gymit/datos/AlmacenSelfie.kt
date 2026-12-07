@@ -52,6 +52,11 @@ class AlmacenSelfie(contexto: Context) {
         fichero(usuario).delete()
     }
 
+    /** Todos los selfies de este móvil, sea de quien sea (al cerrar o descartar la sesión). */
+    fun borrarTodo() {
+        carpeta.listFiles()?.forEach { it.delete() }
+    }
+
     companion object {
         const val CARPETA = "selfie"
 

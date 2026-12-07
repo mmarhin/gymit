@@ -1,26 +1,17 @@
-# Reglas de conservación propias de Gymit (P3.3, paso 6).
-# Cada regla dice por qué existe. Las de la plataforma y las que traen las
-# bibliotecas (Retrofit, OkHttp, kotlinx.serialization, Room, AndroidX) se
-# aplican solas: están en configuration.txt, no aquí.
+# Reglas de conservación propias del torno (P3.3, paso 6). Las de la plataforma
+# y las que traen las bibliotecas se aplican solas (configuration.txt).
+# El torno no usa Room ni tiene medida de resiliencia, así que son tres.
 
-# 1. Las anotaciones y firmas genéricas: Retrofit lee en ejecución los métodos
-#    de ApiServicio (@GET, @Path...) y sus tipos genéricos para saber qué
-#    deserializar. Sin esto, R8 las quita y las llamadas fallan.
+# 1. Retrofit lee en ejecución las anotaciones y los tipos genéricos de ApiTorno.
 -keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
 
-# 2. El modelo de datos que viaja en JSON. kotlinx.serialization empareja por
-#    nombre, así que se conservan las clases del modelo y sus campos. Precio,
-#    declarado en el documento de diseño: en el artefacto el modelo de datos se
-#    lee entero con sus nombres de verdad.
+# 2. Las clases que viajan en JSON (torno/datos/ApiTorno.kt): se conservan pero
+#    pueden renombrarse; los nombres de los campos del JSON van como cadenas en
+#    los serializadores generados.
 -keep,allowobfuscation,allowshrinking class es.uma.seguridad.gymit.torno.datos.** { *; }
+
+# 3. El acceso al serializador generado de cada clase @Serializable.
 -keepclassmembers @kotlinx.serialization.Serializable class es.uma.seguridad.gymit.torno.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }
-
-
-# 4. La que NO se pone, a propósito:
-#    -keep class es.uma.seguridad.gymit.Resiliencia { *; }
-#    No se usa por reflexión y R8 la renombra sin romper nada. Ponerla
-#    escribiría en claro en el artefacto el nombre de la medida y de sus
-#    métodos, que es justo lo que busca quien quiere quitarla.

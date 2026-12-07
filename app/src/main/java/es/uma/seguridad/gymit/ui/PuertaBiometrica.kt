@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.fragment.app.FragmentActivity
 import es.uma.seguridad.gymit.datos.Registro
 import es.uma.seguridad.gymit.datos.SesionLocal
@@ -67,7 +68,11 @@ fun PuertaBiometrica(
                 if (cifrador != null) {
                     pedirHuellaConCifrador(
                         actividad, "Proteger tu sesión", "Tu sesión se guardará cifrada", cifrador,
-                        onCorrecta = { sesion.completarGuardado(it) },
+                        onCorrecta = { autorizado ->
+                            if (!sesion.completarGuardado(autorizado)) {
+                                aviso = "No se ha podido guardar la sesión. Vuelve a intentarlo."
+                            }
+                        },
                         onFallo = { aviso = it }
                     )
                 }
@@ -81,11 +86,19 @@ fun PuertaBiometrica(
             aviso = aviso,
             onCancelar = null,
             onPulsar = {
-                // Si se registró una huella nueva, la clave está invalidada y falla aquí mismo
+                /*
+                 * Si se registró una huella nueva, la clave está invalidada y falla
+                 * aquí mismo: sólo en ese caso se descarta la sesión. Un fallo
+                 * pasajero del Keystore no borra nada; se avisa y se puede reintentar.
+                 */
                 val cifrador = try {
                     sesion.cifradorParaAbrir()
-                } catch (e: Exception) {
+                } catch (e: KeyPermanentlyInvalidatedException) {
                     sesion.descartarSesionIrrecuperable()
+                    null
+                } catch (e: Exception) {
+                    Registro.w("PuertaBiometrica", "No se puede abrir: ${e.javaClass.simpleName}")
+                    aviso = "No se ha podido abrir la sesión. Inténtalo de nuevo."
                     null
                 }
                 if (cifrador != null) {

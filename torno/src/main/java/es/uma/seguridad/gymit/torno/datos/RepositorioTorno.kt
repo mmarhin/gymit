@@ -81,7 +81,12 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
         try {
             val r = api.validar("Bearer $token", PeticionValidar(texto.trim(), NOMBRE_TORNO))
             if (r.concedido && r.usuario != null) Veredicto.Concedido(r.usuario, r.nombre ?: r.usuario)
-            else Veredicto.Denegado(Motivo.delServidor(r.motivo), r.usuario)
+            else {
+                val motivo = Motivo.delServidor(r.motivo)
+                // Si la firma no es buena, el usuario que trae el QR no está acreditado:
+                // no se enseña, para que el personal no lo tome por el de quien lo enseña
+                Veredicto.Denegado(motivo, r.usuario.takeIf { motivo != Motivo.FirmaNoValida && motivo != Motivo.NoEsUnPase })
+            }
         } catch (e: HttpException) {
             if (e.code() == 401 || e.code() == 403) {
                 salirLocal()

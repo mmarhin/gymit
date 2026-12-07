@@ -32,7 +32,9 @@ class Repositorio(
     private val dao: EntradaDao,
     private val selfies: AlmacenSelfie,
     private val generadorPase: GeneradorPase = GeneradorPase(),
-    private val firmaDeLaAppCorrecta: () -> Boolean = { Resiliencia.firmaCorrecta }
+    private val firmaDeLaAppCorrecta: () -> Boolean = { Resiliencia.firmaCorrecta },
+    /** ¿Tiene el móvil una huella fuerte registrada? Sin ella no se pueden crear las claves. */
+    private val huellaDisponible: () -> Boolean = { true }
 ) {
 
     /** En qué punto está la sesión (bloqueada, abierta...). El modelo de vista lo observa. */
@@ -76,8 +78,19 @@ class Repositorio(
      */
     suspend fun iniciarSesion(usuario: String, clave: String): EstadoUi<RespuestaLogin> =
         withContext(Dispatchers.IO) {
+            /*
+             * Sin huella registrada el Keystore no puede crear ni la clave de la
+             * sesión ni la del pase. Se comprueba ANTES de enviar la contraseña,
+             * para no dejar en el servidor un token que nadie va a usar y para
+             * poder explicar al socio qué tiene que hacer.
+             */
+            if (!huellaDisponible()) return@withContext EstadoUi.Error(MotivoError.SinHuella)
+
+            // Token ya emitido por el servidor: cualquier fallo a partir de aquí lo revoca
+            var tokenEmitido: String? = null
             try {
                 val respuesta = api.login(PeticionLogin(usuario, clave))
+                tokenEmitido = respuesta.token
                 if (respuesta.rol != ROL_SOCIO) {
                     // Las cuentas de personal manejan el torno, no llevan pase
                     cerrarEnServidor(respuesta.token)
@@ -108,8 +121,12 @@ class Repositorio(
                 EstadoUi.Exito(respuesta)
 
             } catch (e: HttpException) {
-                // 401 para usuario inexistente y contraseña mala por igual: el servidor no distingue
-                when (e.code()) {
+                if (tokenEmitido != null) {
+                    // El login fue bien y falló la vinculación: no son las credenciales
+                    deshacerInicio(tokenEmitido)
+                    EstadoUi.Error(MotivoError.Desconocido)
+                } else when (e.code()) {
+                    // 401 para usuario inexistente y contraseña mala por igual: el servidor no distingue
                     401, 403, 404 -> EstadoUi.Error(MotivoError.CredencialesNoValidas)
                     else -> EstadoUi.Error(MotivoError.Desconocido)
                 }
@@ -117,12 +134,24 @@ class Repositorio(
                 // Sin respuesta: red, backend apagado... o el anclaje rechazando un certificado.
                 // El motivo exacto sólo se escribe en depuración (P3.3 paso 5b).
                 Registro.w("Repositorio", "Fallo de red: ${e.javaClass.simpleName}: ${e.message}")
+                tokenEmitido?.let { deshacerInicio(it) }
                 EstadoUi.Error(MotivoError.SinConexion)
             } catch (e: Exception) {
                 Registro.error("Repositorio", e)
+                tokenEmitido?.let { deshacerInicio(it) }
                 EstadoUi.Error(MotivoError.Desconocido)
             }
         }
+
+    /** Un inicio de sesión que se queda a medias no deja nada: ni token en el servidor ni clave de pase. */
+    private suspend fun deshacerInicio(token: String) {
+        cerrarEnServidor(token)
+        generadorPase.olvidar()
+        try {
+            Cripto.borrar(Cripto.ALIAS_PASE)
+        } catch (_: Exception) {
+        }
+    }
 
     /**
      * Descarga las entradas, guarda una copia local cifrada y las devuelve. Si
@@ -224,12 +253,26 @@ class Repositorio(
     suspend fun cerrarSesion() {
         withContext(Dispatchers.IO) {
             sesion.obtenerToken()?.let { cerrarEnServidor(it) }
-            val usuario = sesion.obtenerUsuario()
-            if (usuario != null) selfies.borrar(usuario)
-            dao.borrarTodo()
+            borrarDatosLocales()
+            sesion.cerrarSesion()
+        }
+    }
+
+    /**
+     * Todo lo que el socio deja en el móvil: copia local, selfie y las tres
+     * claves del Keystore. Se usa al cerrar sesión y cuando la sesión guardada
+     * resulta irrecuperable (huella nueva o datos alterados).
+     */
+    suspend fun borrarDatosLocales() {
+        withContext(Dispatchers.IO) {
+            try {
+                dao.borrarTodo()
+            } catch (e: Exception) {
+                Registro.error("Repositorio", e)
+            }
+            selfies.borrarTodo()
             generadorPase.olvidar()
             Cripto.borrarTodo()
-            sesion.cerrarSesion()
         }
     }
 

@@ -54,6 +54,12 @@ class SesionLocal(contexto: Context) {
     @Volatile
     private var enMemoria: Datos? = null
 
+    /**
+     * Lo que hay que hacer, además de borrar la sesión, cuando resulta
+     * irrecuperable: lo pone Dependencias (borrar copia local, selfie y claves).
+     */
+    var alDescartar: (() -> Unit)? = null
+
     /* ----------------------------------------------------------------------
        LO QUE VE EL RESTO DE LA APLICACIÓN
        ---------------------------------------------------------------------- */
@@ -101,12 +107,23 @@ class SesionLocal(contexto: Context) {
             preferencias.getString(CLAVE_DATOS, null) ?: throw IllegalStateException("No hay sesión guardada")
         )
 
-    /** Termina de guardar con EL cifrador que devuelve el diálogo, no con uno nuevo. */
-    fun completarGuardado(cifrador: Cipher) {
-        val d = enMemoria ?: return
-        val claro = listOf(d.token, d.usuario, d.nombre, d.rol).joinToString(SEPARADOR_CAMPOS)
-        preferencias.edit().putString(CLAVE_DATOS, Cripto.empaquetar(cifrador, claro)).commit()
-        _estado.value = Estado.ABIERTA
+    /**
+     * Termina de guardar con EL cifrador que devuelve el diálogo, no con uno
+     * nuevo. Devuelve false si el Keystore falla entre medias (por ejemplo, la
+     * clave se ha invalidado mientras el diálogo estaba abierto): no se escribe
+     * nada y la pantalla lo avisa, en lugar de cerrarse la app.
+     */
+    fun completarGuardado(cifrador: Cipher): Boolean {
+        val d = enMemoria ?: return false
+        return try {
+            val claro = listOf(d.token, d.usuario, d.nombre, d.rol).joinToString(SEPARADOR_CAMPOS)
+            preferencias.edit().putString(CLAVE_DATOS, Cripto.empaquetar(cifrador, claro)).commit()
+            _estado.value = Estado.ABIERTA
+            true
+        } catch (e: Exception) {
+            Registro.w("SesionLocal", "No se ha podido guardar: ${e.javaClass.simpleName}")
+            false
+        }
     }
 
     /**
@@ -132,10 +149,14 @@ class SesionLocal(contexto: Context) {
     /**
      * La clave ya no sirve. Se borran los datos (ilegibles para siempre) y la
      * propia clave, que puede estar invalidada; si se dejara, el siguiente
-     * inicio de sesión fallaría igual.
+     * inicio de sesión fallaría igual. Y con ellos todo lo local del socio
+     * (alDescartar): la copia del historial, el selfie y las demás claves. El
+     * token no se puede revocar porque ya no se puede descifrar; caduca solo a
+     * las 8 horas en el servidor.
      */
     fun descartarSesionIrrecuperable() {
         cerrarSesion()
+        alDescartar?.invoke()
     }
 
     companion object {

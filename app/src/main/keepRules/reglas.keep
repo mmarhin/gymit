@@ -8,10 +8,13 @@
 #    deserializar. Sin esto, R8 las quita y las llamadas fallan.
 -keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
 
-# 2. El modelo de datos que viaja en JSON. kotlinx.serialization empareja por
-#    nombre, así que se conservan las clases del modelo y sus campos. Precio,
-#    declarado en el documento de diseño: en el artefacto el modelo de datos se
-#    lee entero con sus nombres de verdad.
+# 2. El modelo de datos que viaja en JSON. Se conservan sus clases y miembros
+#    (no se eliminan) pero se PERMITE renombrarlos: kotlinx.serialization no
+#    empareja por el nombre de la propiedad en ejecución, sino por el nombre que
+#    el compilador escribe como cadena en el serializador generado. Por eso,
+#    aunque las clases salgan renombradas, los nombres de los campos del JSON
+#    siguen legibles en el artefacto (declarado en el documento de diseño, 4.5),
+#    y la segunda regla mantiene el acceso al serializador de cada clase.
 -keep,allowobfuscation,allowshrinking class es.uma.seguridad.gymit.modelo.** { *; }
 -keepclassmembers @kotlinx.serialization.Serializable class es.uma.seguridad.gymit.** {
     *** Companion;

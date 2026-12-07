@@ -6,6 +6,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!--
+        Lo añade androidx.biometric para la API de huellas de Android 9 y
+        anteriores. Con minSdk 30 no se usa nunca: pedir un permiso no es
+        usarlo, así que se retira del manifiesto fusionado (P3.3 paso 3).
+    -->
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" tools:node="remove" />
 
     <!--
         Bloque III:
