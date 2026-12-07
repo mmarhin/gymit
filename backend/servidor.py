@@ -143,6 +143,9 @@ def b64url_decodificar(texto):
 class Manejador(BaseHTTPRequestHandler):
     server_version = "Gymit"
     sys_version = ""
+    # Una conexión que no habla (ni completa el TLS) se corta a los 10 s en su
+    # propio hilo, sin bloquear al resto de clientes
+    timeout = 10
 
     # ---------- utilidades ----------
     def _responder(self, codigo, cuerpo=None):
@@ -286,9 +289,12 @@ class Manejador(BaseHTTPRequestHandler):
 
         with _lock:
             fallo = FALLOS.get(usuario)
-            if fallo and fallo["hasta"] > momento:
-                # Mismo código que unas credenciales malas: no se confirma el bloqueo
-                return self._responder(401, {"error": "Credenciales no válidas"})
+            bloqueada = bool(fallo and fallo["hasta"] > momento)
+        if bloqueada:
+            # Mismo código y mismo coste (un PBKDF2) que unas credenciales malas:
+            # ni la respuesta ni el tiempo confirman el bloqueo
+            hmac.compare_digest(resumir(clave, _SAL_FICTICIA), _RESUMEN_FICTICIO)
+            return self._responder(401, {"error": "Credenciales no válidas"})
 
         datos = USUARIOS.get(usuario)
         if datos is None:
@@ -405,6 +411,16 @@ class Manejador(BaseHTTPRequestHandler):
             })
 
 
+class Servidor(ThreadingHTTPServer):
+    def handle_error(self, request, client_address):
+        # Un cliente que rechaza el certificado (por ejemplo, la variante publicada
+        # de la app, que no confía en la CA del laboratorio) o corta la conexión
+        # no es un error del servidor: una línea, sin traza
+        tipo, valor = sys.exc_info()[:2]
+        print("[%s] conexión de %s terminada: %s" % (time.strftime("%d/%b/%Y %H:%M:%S"), client_address[0],
+                                                     getattr(valor, "reason", None) or (tipo.__name__ if tipo else "?")))
+
+
 def main():
     if not (os.path.isfile(CERT) and os.path.isfile(CLAVE)):
         sys.exit("No encuentro el certificado (%s) o su clave (%s).\n"
@@ -414,8 +430,11 @@ def main():
     contexto.minimum_version = ssl.TLSVersion.TLSv1_2
     contexto.load_cert_chain(certfile=CERT, keyfile=CLAVE)
 
-    servidor = ThreadingHTTPServer((ESCUCHA, PUERTO), Manejador)
-    servidor.socket = contexto.wrap_socket(servidor.socket, server_side=True)
+    servidor = Servidor((ESCUCHA, PUERTO), Manejador)
+    # El apretón de manos TLS se hace en el hilo de cada cliente (al leer la
+    # petición), no en accept(): un cliente que abre la conexión y no completa el
+    # TLS no puede bloquear el servidor entero
+    servidor.socket = contexto.wrap_socket(servidor.socket, server_side=True, do_handshake_on_connect=False)
 
     print("Backend de Gymit escuchando en https://%s:%d" % (ESCUCHA, PUERTO))
     print("Certificado: %s" % CERT)

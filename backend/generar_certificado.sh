@@ -6,8 +6,8 @@
 #   ROTAR=1 ./generar_certificado.sh         # pasa a la clave de RESERVA (ver LEEME.md)
 #
 # Deja en certs/:
-#   ca.pem / ca.key            autoridad del grupo. ca.pem va dentro de la app
-#                              (app/src/main/res/raw/ca_gymit.crt); ca.key NO se
+#   ca.pem / ca.key            autoridad del grupo. ca.pem va dentro de la variante de depuración
+#                              (app/src/debug/res/raw/ca_gymit.crt); ca.key NO se
 #                              entrega ni se sube a ningún sitio.
 #   servidor.key               clave del servidor. Su resumen es el pin ACTUAL.
 #   reserva.key                clave de reserva, sin usar. Su resumen es el pin
@@ -29,12 +29,20 @@ if [ -n "$EXTRA" ]; then
     SAN="${SAN},IP:${EXTRA}"
 fi
 
+if [ -f ca.pem ] && [ ! -f ca.key ]; then
+    # Es el caso del paquete entregado: hay CA pero no su clave. Crear otra CA
+    # sobrescribiría ca.pem y la variante de prueba dejaría de confiar en el servidor.
+    echo "certs/ca.pem existe pero falta certs/ca.key: no se puede reemitir el certificado."
+    echo "Usa los certificados que ya hay en certs/ (ver LEEME.md, «Certificados»)."
+    exit 1
+fi
+
 if [ ! -f ca.key ]; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
         -keyout ca.key -out ca.pem -subj "/C=ES/O=Gymit grupo K/CN=Gymit CA laboratorio" \
         -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
         -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
-    echo "Autoridad nueva: certs/ca.pem (copiala a app/src/main/res/raw/ca_gymit.crt y a torno/src/main/res/raw/ca_gymit.crt)"
+    echo "Autoridad nueva: certs/ca.pem (copiala a app/src/debug/res/raw/ca_gymit.crt y a torno/src/debug/res/raw/ca_gymit.crt)"
 fi
 
 for k in servidor.key reserva.key; do

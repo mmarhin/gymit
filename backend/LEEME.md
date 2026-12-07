@@ -19,7 +19,7 @@ Variables opcionales: `PUERTO` (8443), `CERT` y `CLAVE` (rutas al certificado y 
 |---|---|---|---|
 | GET | `/api/salud` | cualquiera | Disponibilidad |
 | POST | `/api/login` | cualquiera | `{usuario, clave}` → `{token, usuario, nombre, rol}`. 401 igual para usuario inexistente y contraseña mala; bloqueo de 5 min tras 5 fallos |
-| POST | `/api/logout` | autenticado | Revoca el token (**nueva**) |
+| POST | `/api/logout` | cualquiera | Revoca el token que se envíe, si existe; siempre 204 (**nueva**) |
 | GET | `/api/elementos` | autenticado | Historial de entradas del propio usuario |
 | GET | `/api/elementos/{id}` | autenticado | Una entrada, **sólo si es del usuario** (si no, 404) |
 | GET | `/api/perfil` | autenticado | Datos del propio usuario |
