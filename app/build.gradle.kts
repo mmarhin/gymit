@@ -69,6 +69,15 @@ android {
             }
         }
     }
+    /*
+     * AGP mete en el bloque de firma del APK la lista de dependencias cifrada
+     * para Google Play. El cifrado es aleatorio en cada compilación, así que el
+     * APK nunca saldría idéntico, y no publicamos en Play. Se desactiva.
+     */
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
