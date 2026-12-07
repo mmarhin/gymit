@@ -118,11 +118,17 @@ fun Navegacion(
      * cualquier otra cosa se descarta sin navegar.
      */
     val enlace by enlacePendiente.collectAsState()
-    LaunchedEffect(enlace, estadoSesion) {
+    LaunchedEffect(enlace, estadoSesion, rutaActual) {
         val uri = enlace ?: return@LaunchedEffect
-        // Con la sesión recién iniciada y sin guardar, la navegación está bajo la
-        // puerta: el enlace espera a que el socio ponga el dedo
-        if (estadoSesion == SesionLocal.Estado.PENDIENTE_DE_GUARDAR) return@LaunchedEffect
+        /*
+         * Espera a que la sesión esté abierta (huella puesta) y a haber salido del
+         * acceso. Así, si el enlace llega antes de iniciar sesión o antes de poner
+         * el dedo, primero navega el acceso a su destino (alta o pase) y después,
+         * siempre en ese orden, se abre el enlace encima.
+         */
+        if (estadoSesion != SesionLocal.Estado.ABIERTA || rutaActual == null || rutaActual == Rutas.LOGIN) {
+            return@LaunchedEffect
+        }
         onEnlaceAbierto()
         if (navController.graph.hasDeepLink(uri)) {
             runCatching { navController.navigate(uri) }

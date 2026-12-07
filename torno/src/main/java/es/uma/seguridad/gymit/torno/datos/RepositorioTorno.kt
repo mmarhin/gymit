@@ -138,12 +138,14 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
     /* ---------------- cifrado del fichero de sesión ---------------- */
 
     // Sin condición de terminal desbloqueado: el torno está desatendido (ver la cabecera)
-    private fun cifrar(texto: String): String = CifradoLocal.cifrarTexto(ALIAS, texto, terminalDesbloqueado = false)
+    private val claveSesion = CifradoLocal.clave(ALIAS, terminalDesbloqueado = false)
+
+    private fun cifrar(texto: String): String = claveSesion.cifrarTexto(texto)
 
     private fun leer(campo: String): String? {
         val guardado = preferencias.getString(campo, null) ?: return null
         return try {
-            CifradoLocal.descifrarTexto(ALIAS, guardado, terminalDesbloqueado = false)
+            claveSesion.descifrarTexto(guardado)
         } catch (e: Exception) {
             // Ilegible (clave borrada o fichero tocado): se descarta y hay que volver a entrar
             preferencias.edit().clear().commit()

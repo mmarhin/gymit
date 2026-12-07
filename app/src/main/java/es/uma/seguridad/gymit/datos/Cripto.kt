@@ -109,14 +109,17 @@ object Cripto {
        terminal desbloqueado.
        ---------------------------------------------------------------------- */
 
-    // La implementación es común a las dos apps: comun/.../seguridad/CifradoLocal.kt
-    fun cifrarDatos(claro: ByteArray): ByteArray = CifradoLocal.cifrar(ALIAS_DATOS, claro, terminalDesbloqueado = true)
+    // La implementación es común a las dos apps: comun/.../seguridad/CifradoLocal.kt.
+    // La condición (terminal desbloqueado) se fija aquí una sola vez.
+    private val datos by lazy { CifradoLocal.clave(ALIAS_DATOS, terminalDesbloqueado = true) }
 
-    fun descifrarDatos(paquete: ByteArray): ByteArray = CifradoLocal.descifrar(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
+    fun cifrarDatos(claro: ByteArray): ByteArray = datos.cifrar(claro)
 
-    fun cifrarTexto(texto: String): String = CifradoLocal.cifrarTexto(ALIAS_DATOS, texto, terminalDesbloqueado = true)
+    fun descifrarDatos(paquete: ByteArray): ByteArray = datos.descifrar(paquete)
 
-    fun descifrarTexto(paquete: String): String = CifradoLocal.descifrarTexto(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
+    fun cifrarTexto(texto: String): String = datos.cifrarTexto(texto)
+
+    fun descifrarTexto(paquete: String): String = datos.descifrarTexto(paquete)
 
     /* ----------------------------------------------------------------------
        LA CLAVE DEL PASE: la credencial de acceso al gimnasio.

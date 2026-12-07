@@ -20,18 +20,33 @@ import javax.crypto.spec.GCMParameterSpec
    texto cifrado con su etiqueta de 128 bits. Un paquete alterado no se
    descifra (AEADBadTagException).
 
+   Cada llamador pide UNA vez su ClaveLocal (alias y condición) y la usa para
+   cifrar y descifrar: así la condición no se repite en cada llamada y no
+   puede quedar desparejada entre cifrar y descifrar.
+
    La sesión del socio NO usa esto: su clave exige la huella en cada operación
    y el cifrador pasa por BiometricPrompt (app/datos/Cripto.kt).
    ========================================================================== */
 
 object CifradoLocal {
 
-    private const val ALMACEN = "AndroidKeyStore"
-    private const val TRANSFORMACION = "AES/GCM/NoPadding"
-    private const val BITS_ETIQUETA = 128
-    private const val BYTES_NONCE = 12
+    /** La clave de un alias con su condición de uso, para cifrar y descifrar con ella. */
+    fun clave(alias: String, terminalDesbloqueado: Boolean) = ClaveLocal(alias, terminalDesbloqueado)
 
-    private fun almacen(): KeyStore = KeyStore.getInstance(ALMACEN).apply { load(null) }
+    /** Borra la clave del alias, con cualquiera de las dos condiciones. */
+    fun borrar(alias: String) {
+        almacen.deleteEntry(aliasReal(alias, false))
+        almacen.deleteEntry(aliasReal(alias, true))
+    }
+
+    private const val ALMACEN = "AndroidKeyStore"
+
+    /*
+     * Se carga una vez. Una instancia de AndroidKeyStore no guarda copia de las
+     * claves: cada consulta va a keystore2, así que ve las que se crean y se
+     * borran después.
+     */
+    internal val almacen: KeyStore by lazy { KeyStore.getInstance(ALMACEN).apply { load(null) } }
 
     /**
      * La condición de uso de una clave se fija al crearla y no se puede cambiar.
@@ -39,16 +54,10 @@ object CifradoLocal {
      * otra condición da otra clave, en lugar de usar en silencio la que ya había
      * (y creer que el dato está protegido por el desbloqueo cuando no lo está).
      */
-    private fun aliasReal(alias: String, terminalDesbloqueado: Boolean) =
+    internal fun aliasReal(alias: String, terminalDesbloqueado: Boolean) =
         if (terminalDesbloqueado) "$alias.desbloqueado" else alias
 
-    /**
-     * La clave del alias, creándola la primera vez.
-     * @param terminalDesbloqueado sólo utilizable con el terminal desbloqueado.
-     */
-    private fun clave(aliasPedido: String, terminalDesbloqueado: Boolean): SecretKey {
-        val alias = aliasReal(aliasPedido, terminalDesbloqueado)
-        (almacen().getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+    internal fun crear(alias: String, terminalDesbloqueado: Boolean): SecretKey {
         val generador = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ALMACEN)
         generador.init(
             KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -60,9 +69,22 @@ object CifradoLocal {
         )
         return generador.generateKey()
     }
+}
 
-    fun cifrar(alias: String, claro: ByteArray, terminalDesbloqueado: Boolean): ByteArray {
-        val cifrador = Cipher.getInstance(TRANSFORMACION).apply { init(Cipher.ENCRYPT_MODE, clave(alias, terminalDesbloqueado)) }
+/**
+ * @param terminalDesbloqueado la clave sólo se puede usar con el terminal desbloqueado.
+ */
+class ClaveLocal internal constructor(alias: String, private val terminalDesbloqueado: Boolean) {
+
+    private val aliasReal = CifradoLocal.aliasReal(alias, terminalDesbloqueado)
+
+    private fun existente(): SecretKey? =
+        (CifradoLocal.almacen.getEntry(aliasReal, null) as? KeyStore.SecretKeyEntry)?.secretKey
+
+    /** Cifrar crea la clave la primera vez. */
+    fun cifrar(claro: ByteArray): ByteArray {
+        val clave = existente() ?: CifradoLocal.crear(aliasReal, terminalDesbloqueado)
+        val cifrador = Cipher.getInstance(TRANSFORMACION).apply { init(Cipher.ENCRYPT_MODE, clave) }
         return cifrador.iv + cifrador.doFinal(claro)
     }
 
@@ -71,10 +93,9 @@ object CifradoLocal {
      * lo cifrado con ella es irrecuperable y se lanza IllegalStateException en
      * lugar de generar una clave nueva que sólo serviría para fallar.
      */
-    fun descifrar(alias: String, paquete: ByteArray, terminalDesbloqueado: Boolean): ByteArray {
+    fun descifrar(paquete: ByteArray): ByteArray {
         require(paquete.size > BYTES_NONCE) { "Paquete demasiado corto" }
-        val clave = (almacen().getEntry(aliasReal(alias, terminalDesbloqueado), null) as? KeyStore.SecretKeyEntry)?.secretKey
-            ?: throw IllegalStateException("No existe la clave $alias")
+        val clave = existente() ?: throw IllegalStateException("No existe la clave $aliasReal")
         val cifrador = Cipher.getInstance(TRANSFORMACION).apply {
             init(Cipher.DECRYPT_MODE, clave, GCMParameterSpec(BITS_ETIQUETA, paquete, 0, BYTES_NONCE))
         }
@@ -82,17 +103,15 @@ object CifradoLocal {
     }
 
     /** Lo mismo para texto, en base64, para preferencias y columnas de la base de datos. */
-    fun cifrarTexto(alias: String, texto: String, terminalDesbloqueado: Boolean): String =
-        Base64.encodeToString(cifrar(alias, texto.toByteArray(Charsets.UTF_8), terminalDesbloqueado), Base64.NO_WRAP)
+    fun cifrarTexto(texto: String): String =
+        Base64.encodeToString(cifrar(texto.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
 
-    fun descifrarTexto(alias: String, paquete: String, terminalDesbloqueado: Boolean): String =
-        String(descifrar(alias, Base64.decode(paquete, Base64.NO_WRAP), terminalDesbloqueado), Charsets.UTF_8)
+    fun descifrarTexto(paquete: String): String =
+        String(descifrar(Base64.decode(paquete, Base64.NO_WRAP)), Charsets.UTF_8)
 
-    /** Borra la clave del alias, con cualquiera de las dos condiciones. */
-    fun borrar(alias: String) {
-        almacen().apply {
-            deleteEntry(aliasReal(alias, false))
-            deleteEntry(aliasReal(alias, true))
-        }
+    private companion object {
+        const val TRANSFORMACION = "AES/GCM/NoPadding"
+        const val BITS_ETIQUETA = 128
+        const val BYTES_NONCE = 12
     }
 }

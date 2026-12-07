@@ -120,7 +120,10 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
     val estadoSesion: StateFlow<SesionLocal.Estado> = repositorio.estadoSesion
 
     private fun reiniciarEstados() {
-        _estadoLogin.value = EstadoUi.Reposo
+        // Un inicio de sesión que ya ha empezado (esperando a que termine el cierre
+        // anterior) no se toca; lo que hay que quitar es un Exito viejo, que
+        // volvería a navegar solo al pase
+        if (_estadoLogin.value !is EstadoUi.Cargando) _estadoLogin.value = EstadoUi.Reposo
         _estadoLista.value = EstadoUi.Reposo
         _estadoDetalle.value = EstadoUi.Reposo
         _estadoPerfil.value = EstadoUi.Reposo
