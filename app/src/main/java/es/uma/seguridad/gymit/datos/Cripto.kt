@@ -1,15 +1,18 @@
 package es.uma.seguridad.gymit.datos
 
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import es.uma.seguridad.gymit.seguridad.CifradoLocal
+import java.security.InvalidAlgorithmParameterException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -83,13 +86,31 @@ object Cripto {
     fun cifradorSesionParaCifrar(): Cipher =
         Cipher.getInstance(TRANSFORMACION).apply { init(Cipher.ENCRYPT_MODE, claveSesion()) }
 
-    /** Cifrador para abrir ese paquete concreto: necesita el nonce con el que se cifró. */
+    /**
+     * Cifrador para abrir ese paquete concreto: necesita el nonce con el que se
+     * cifró. Nunca crea la clave: si ya no existe, la sesión es irrecuperable y
+     * se dice antes de pedir la huella (IllegalStateException).
+     */
     fun cifradorSesionParaDescifrar(paquete: String): Cipher {
         val nonce = Base64.decode(paquete.substringBefore(SEPARADOR), Base64.NO_WRAP)
+        val clave = (almacen().getEntry(ALIAS_SESION, null) as? KeyStore.SecretKeyEntry)?.secretKey
+            ?: throw IllegalStateException("No existe la clave de la sesión")
         return Cipher.getInstance(TRANSFORMACION).apply {
-            init(Cipher.DECRYPT_MODE, claveSesion(), GCMParameterSpec(BITS_ETIQUETA, nonce))
+            init(Cipher.DECRYPT_MODE, clave, GCMParameterSpec(BITS_ETIQUETA, nonce))
         }
     }
+
+    /**
+     * ¿Es un fallo que no se arregla reintentando? Lo son la clave invalidada o
+     * inexistente y el paquete alterado o malformado. Cualquier otro (terminal
+     * recién bloqueado, Keystore ocupado) es pasajero y NO debe borrar nada.
+     */
+    fun esIrrecuperable(e: Exception): Boolean =
+        e is KeyPermanentlyInvalidatedException ||   // huella nueva
+            e is AEADBadTagException ||              // contenido alterado
+            e is InvalidAlgorithmParameterException || // nonce de longitud incorrecta
+            e is IllegalArgumentException ||         // base64 no válido, paquete corto
+            e is IllegalStateException               // la clave o el dato ya no existen
 
     /** nonce:cifrado, en base64. El nonce va dentro porque sin él no se descifra. */
     fun empaquetar(cifrador: Cipher, texto: String): String {

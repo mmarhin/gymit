@@ -186,8 +186,10 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
      * el selfie y destruye las tres claves del Keystore (Bloque III).
      */
     fun salir() {
-        // Sin socio, la navegación vuelve al acceso en el acto; el borrado sigue
+        // Sin socio, la navegación vuelve al acceso en el acto; el borrado sigue.
+        // Y el aviso de «sesión caducada», si lo había, no se queda encima del acceso
         _socio.value = null
+        _sesionRechazada.value = false
         // UNDISPATCHED: el repositorio toma su cerrojo ya, antes de que el socio
         // pueda volver a iniciar sesión mientras se borra lo anterior
         // Los estados los reinicia el collect de estadoSesion al llegar SIN_SESION,

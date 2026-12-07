@@ -4,6 +4,8 @@ import android.content.Context
 import es.uma.seguridad.gymit.pase.FormatoPase
 import es.uma.seguridad.gymit.seguridad.CifradoLocal
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
@@ -44,6 +46,13 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
         nombre = token?.let { leer(CLAVE_NOMBRE) }
     }
 
+    /**
+     * Entrar y salir no se solapan: un cierre de sesión que termina tarde no
+     * puede borrar la sesión de un acceso posterior. El cerrojo se toma antes de
+     * cambiar de hilo, para que quien llama con UNDISPATCHED lo tenga ya.
+     */
+    private val operacion = Mutex()
+
     fun haySesion() = token != null
 
     fun nombrePersonal(): String = nombre ?: "Personal"
@@ -52,7 +61,8 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
      * Entra con una cuenta de personal. Que una cuenta de socio no pueda
      * validar pases lo comprueba el SERVIDOR (403); aquí sólo se avisa antes.
      */
-    suspend fun entrar(usuario: String, clave: String): Resultado<Unit> = withContext(Dispatchers.IO) {
+    suspend fun entrar(usuario: String, clave: String): Resultado<Unit> = operacion.withLock {
+      withContext(Dispatchers.IO) {
         try {
             val respuesta = api.login(PeticionLogin(usuario, clave))
             if (respuesta.rol != "administrador") {
@@ -73,6 +83,7 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
         } catch (e: Exception) {
             Resultado.Error("Ha ocurrido un error. Inténtalo de nuevo.")
         }
+      }
     }
 
     /**
@@ -112,9 +123,11 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
         }
     }
 
-    suspend fun salir() = withContext(Dispatchers.IO) {
-        token?.let { cerrarEnServidor(it) }
-        salirLocal()
+    suspend fun salir() = operacion.withLock {
+        withContext(Dispatchers.IO) {
+            token?.let { cerrarEnServidor(it) }
+            salirLocal()
+        }
     }
 
     private fun salirLocal() {

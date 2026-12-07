@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import es.uma.seguridad.gymit.torno.datos.*
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,7 +120,8 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
 
 
     fun salir() {
-        viewModelScope.launch { repositorio.salir() }
+        // UNDISPATCHED: el cierre toma el cerrojo del repositorio ya, antes de un posible entrar()
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { repositorio.salir() }
         _lectura.value = null
         _registro.value = null
         _pantalla.value = Pantalla.Acceso

@@ -43,7 +43,9 @@ class AlmacenSelfie(contexto: Context) {
             Selfie(Cripto.descifrarDatos(origen.readBytes()), origen.lastModified())
         } catch (e: Exception) {
             Registro.w("AlmacenSelfie", "Selfie ilegible: ${e.javaClass.simpleName}")
-            origen.delete()
+            // Sólo se borra lo que ya no se podrá leer nunca; un fallo pasajero del
+            // Keystore (terminal recién bloqueado) deja el fichero donde está
+            if (Cripto.esIrrecuperable(e)) origen.delete()
             null
         }
     }

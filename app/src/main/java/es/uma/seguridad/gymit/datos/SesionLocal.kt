@@ -108,7 +108,9 @@ class SesionLocal(contexto: Context) {
 
     fun cerrarSesion() {
         enMemoria = null
-        preferencias.edit().clear().commit()
+        // apply(): el cambio es inmediato en memoria y la escritura no bloquea al
+        // hilo de la interfaz, desde el que también se llama
+        preferencias.edit().clear().apply()
         try {
             Cripto.borrar(Cripto.ALIAS_SESION)
         } catch (e: Exception) {
@@ -142,7 +144,7 @@ class SesionLocal(contexto: Context) {
         val d = enMemoria ?: return false
         return try {
             val claro = listOf(d.token, d.usuario, d.nombre, d.rol).joinToString(SEPARADOR_CAMPOS)
-            preferencias.edit().putString(CLAVE_DATOS, Cripto.empaquetar(cifrador, claro)).commit()
+            preferencias.edit().putString(CLAVE_DATOS, Cripto.empaquetar(cifrador, claro)).apply()
             _estado.value = Estado.ABIERTA
             true
         } catch (e: Exception) {
@@ -180,11 +182,21 @@ class SesionLocal(contexto: Context) {
      * las 8 horas en el servidor.
      */
     fun descartarSesionIrrecuperable() {
-        cerrarSesion()
-        alDescartar?.invoke()
+        olvidarSesionGuardada()
         _avisoDescarte.value = "Tu sesión guardada ya no se puede abrir: se ha registrado una huella nueva " +
             "en este móvil o los datos guardados estaban dañados. Por seguridad se han borrado la sesión, " +
             "el historial guardado, el selfie y tu pase. Vuelve a entrar para vincular el móvil."
+    }
+
+    /**
+     * El socio renuncia a la sesión guardada (la huella no le funciona) para
+     * entrar con su contraseña. Se borra lo mismo que si fuera irrecuperable,
+     * sin aviso: lo ha pedido él. No rebaja la seguridad: lo único que se
+     * consigue es la pantalla de acceso.
+     */
+    fun olvidarSesionGuardada() {
+        cerrarSesion()
+        alDescartar?.invoke()
     }
 
     companion object {

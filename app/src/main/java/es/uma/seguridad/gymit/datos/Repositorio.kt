@@ -210,9 +210,10 @@ class Repositorio(
                 Entrada(fila.id, Cripto.descifrarTexto(fila.titulo), Cripto.descifrarTexto(fila.contenido), fila.fecha)
             }
         } catch (e: Exception) {
-            // Clave borrada o filas alteradas: GCM no deja descifrar nada tocado. Se descarta la copia.
+            // Clave borrada o filas alteradas: GCM no deja descifrar nada tocado y la copia
+            // se descarta. Un fallo pasajero del Keystore no borra nada: se reintentará.
             Registro.error("Repositorio", e)
-            dao.borrarDe(propietario)
+            if (Cripto.esIrrecuperable(e)) dao.borrarDe(propietario)
             emptyList()
         }
         return if (filas.isEmpty()) EstadoUi.Error(motivo)

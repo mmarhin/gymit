@@ -11,8 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import android.security.keystore.KeyPermanentlyInvalidatedException
 import androidx.fragment.app.FragmentActivity
+import es.uma.seguridad.gymit.datos.Cripto
 import es.uma.seguridad.gymit.datos.Registro
 import es.uma.seguridad.gymit.datos.SesionLocal
 import es.uma.seguridad.gymit.ui.theme.GymitTema
@@ -107,21 +107,23 @@ fun PuertaBiometrica(
                 explicacion = "Tu sesión está guardada y cifrada en este móvil. Pon el dedo para abrirla.",
                 textoBoton = "Poner el dedo",
                 aviso = aviso,
-                onCancelar = null,
+                // Si la huella no funciona (sensor averiado, demasiados intentos), el
+                // socio puede renunciar a la sesión guardada y entrar con su contraseña
+                onCancelar = { sesion.olvidarSesionGuardada() },
+                textoCancelar = "Entrar con mi contraseña",
                 onPulsar = {
                     /*
-                     * Si se registró una huella nueva, la clave está invalidada y falla
-                     * aquí mismo: sólo en ese caso se descarta la sesión. Un fallo
-                     * pasajero del Keystore no borra nada; se avisa y se puede reintentar.
+                     * Lo que no se arregla reintentando (huella nueva, clave borrada,
+                     * paquete alterado o malformado) falla aquí mismo y descarta la
+                     * sesión. Un fallo pasajero del Keystore no borra nada; se avisa y
+                     * se puede reintentar.
                      */
                     val cifrador = try {
                         sesion.cifradorParaAbrir()
-                    } catch (e: KeyPermanentlyInvalidatedException) {
-                        sesion.descartarSesionIrrecuperable()
-                        null
                     } catch (e: Exception) {
                         Registro.w("PuertaBiometrica", "No se puede abrir: ${e.javaClass.simpleName}")
-                        aviso = "No se ha podido abrir la sesión. Inténtalo de nuevo."
+                        if (Cripto.esIrrecuperable(e)) sesion.descartarSesionIrrecuperable()
+                        else aviso = "No se ha podido abrir la sesión. Inténtalo de nuevo."
                         null
                     }
                     if (cifrador != null) {
@@ -154,7 +156,8 @@ private fun PantallaDePuerta(
     textoBoton: String,
     aviso: String?,
     onCancelar: (() -> Unit)?,
-    onPulsar: () -> Unit
+    onPulsar: () -> Unit,
+    textoCancelar: String = "Cancelar"
 ) {
     val colores = GymitTema.colores
     // Surface de Material 3: opaca y sin dejar pasar toques a lo que haya debajo
@@ -179,7 +182,7 @@ private fun PantallaDePuerta(
             colors = ButtonDefaults.buttonColors(containerColor = colores.marcaAcento, contentColor = colores.marca)
         ) { Text(textoBoton) }
         if (onCancelar != null) {
-            TextButton(onClick = onCancelar) { Text("Cancelar", color = colores.onMarca) }
+            TextButton(onClick = onCancelar) { Text(textoCancelar, color = colores.onMarca) }
         }
         if (aviso != null) {
             Spacer(Modifier.height(16.dp))

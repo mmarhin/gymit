@@ -92,8 +92,9 @@ fun Navegacion(
     val selfie by vistaModelo.selfie.collectAsState()
     val sesionRechazada by vistaModelo.sesionRechazada.collectAsState()
 
-    // Con una sesión guardada se entra directamente al pase
-    val inicio = remember { if (vistaModelo.haySesion()) Rutas.PASE else Rutas.LOGIN }
+    // Con una sesión abierta se entra directamente al pase. Se mira el socio del modelo
+    // de vista y no el repositorio: durante un cierre de sesión en curso ya es nulo
+    val inicio = remember { if (socio != null) Rutas.PASE else Rutas.LOGIN }
 
     val rutaActual = navController.currentBackStackEntryAsState().value?.destination?.route
 
