@@ -58,6 +58,10 @@ android {
     buildTypes {
         release {
             if (hayClaveDeGrupo) signingConfig = signingConfigs.getByName("publicacion")
+            // Sin la revisión de git dentro del APK: el artefacto se reconstruye
+            // idéntico desde el código entregado (sin .git), y no depende de si al
+            // compilar había cambios sin commit (P3.3 6.2, la réplica)
+            vcsInfo { include = false }
             // R8 sobre TODA la aplicación, no sólo sobre las librerías (sin packageScope).
             // Las reglas propias, cada una con su motivo, están en src/main/keepRules/.
             optimization {
