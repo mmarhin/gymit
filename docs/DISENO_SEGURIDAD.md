@@ -67,9 +67,11 @@ Todas las crea el **Android Keystore** (`AndroidKeyStore`) y no salen de él. En
 
 En el torno hay una cuarta, `gymit_torno_sesion` (AES-256-GCM, sin condición de usuario), que cifra el token del personal: el torno es un aparato desatendido y no hay nadie que ponga el dedo.
 
+Las dos claves sin huella (`gymit_datos` y `gymit_torno_sesion`) las gestiona `comun/.../seguridad/CifradoLocal.kt`, común a las dos apps. Como la condición de uso de una clave se fija al crearla y no se puede cambiar, forma parte de su nombre real en el Keystore: `gymit_datos` se guarda como `gymit_datos.desbloqueado`. Así, pedir el mismo alias con otra condición daría otra clave, en lugar de usar en silencio la que ya había.
+
 ### 2.2 Qué se cifra y cómo
 
-- **Sesión.** `token\0usuario\0nombre\0rol` se cifra **de una vez** (una operación = una huella) y se guarda como `nonce:cifrado` en base64 en `shared_prefs/sesion.xml`. Al guardar y al abrir, el cifrador se entrega a `BiometricPrompt` y sólo vuelve utilizable si la huella es buena: saltarse la pantalla de la huella no sirve de nada, porque al otro lado no hay datos descifrados. La sesión se abre con la huella **en cada arranque de la app**, también cuando se llega por un enlace lanzado desde otra app. Sobrevive en memoria a un cambio de configuración (girar, modo oscuro) y se vuelve a bloquear en el siguiente arranque.
+- **Sesión.** `token\0usuario\0nombre\0rol` se cifra **de una vez** (una operación = una huella) y se guarda como `nonce:cifrado` en base64 en `shared_prefs/sesion.xml`. Al guardar y al abrir, el cifrador se entrega a `BiometricPrompt` y sólo vuelve utilizable si la huella es buena: saltarse la pantalla de la huella no sirve de nada, porque al otro lado no hay datos descifrados. La sesión se abre con la huella **en cada arranque de la app**, en **cada enlace que llega de otra app** (aunque Gymit ya esté abierta) y **al volver a la app tras más de 2 minutos fuera de ella**. Sobrevive en memoria a un cambio de configuración (girar, modo oscuro). Al bloquearse, las pantallas sueltan lo que tenían descargado o descifrado (historial, detalle, perfil, selfie).
 - **Historial local** (Room, `gymit.db`). `titulo` y `contenido` van cifrados por campo con `gymit_datos`; `propietario` es el SHA-256 del usuario, no el usuario; `fecha` queda en claro porque la consulta ordena por ella (declarado en 5).
 - **Selfie.** El JPEG se cifra entero (nonce de 12 bytes + texto cifrado con etiqueta) y el nombre del fichero es el SHA-256 del usuario. Se escribe en un temporal y se renombra, para que nunca quede un fichero a medias.
 - **Nonces.** Los genera el Keystore en cada `init()`; no se fijan ni se reutilizan. GCM con etiqueta de 128 bits: un paquete alterado no se descifra (`AEADBadTagException`) y se descarta.
@@ -81,7 +83,9 @@ En el torno hay una cuarta, `gymit_torno_sesion` (AES-256-GCM, sin condición de
 | El móvil no tiene huella | Se comprueba **antes** de enviar la contraseña (`BiometricManager`): no se inicia sesión, no se crea ninguna clave y la app explica cómo registrar una huella. Nunca se guarda nada en claro |
 | Se registra una huella nueva | `gymit_sesion` y `gymit_pase` quedan invalidadas (`KeyPermanentlyInvalidatedException`): se descarta la sesión y, con ella, la copia local, el selfie y las tres claves; hay que volver a entrar, lo que vuelve a vincular el móvil, y la pantalla de acceso explica por qué. Un fallo pasajero del Keystore no borra nada: se avisa y se reintenta |
 | Falla algo a mitad del inicio de sesión (p. ej. el registro de la clave) | Se revoca en el servidor el token recién emitido y se destruye la clave del pase: no queda nada a medias |
-| Paquete alterado en disco | GCM no lo descifra; se descarta (sesión, fila del historial o selfie) |
+| Paquete alterado o malformado en disco | GCM no lo descifra, o ni siquiera se puede preparar el descifrado (base64 o nonce no válidos); se descarta (sesión, fila del historial o selfie) y, si es la sesión, se explica en el acceso |
+| Fallo pasajero del Keystore (terminal recién bloqueado, servicio ocupado) | No se borra nada: se avisa o se devuelve vacío y se reintenta. Sólo se descarta lo que no se arregla reintentando |
+| La huella no funciona (sensor averiado, bloqueo por intentos) | La pantalla «Abre Gymit» ofrece «Entrar con mi contraseña»: se renuncia a la sesión guardada (se borra todo lo local) y se vuelve al acceso. No rebaja la seguridad: sólo da la pantalla de acceso |
 | Cierre de sesión | Se revoca el token en el servidor, se borran el selfie y la copia local, y se **destruyen las tres claves**: cualquier resto cifrado queda irrecuperable |
 
 ### 2.4 Inventario de datos sensibles
@@ -163,7 +167,7 @@ Todo con el backend parado y desde `backend/`:
 |---|---|
 | El contenido de las respuestas, una vez en el móvil | TLS protege el tránsito; lo que llega queda en la memoria del proceso (y lo que se guarda, cifrado: apartado 2) |
 | Los metadatos de la conexión | Quien observa la red ve que hay tráfico con el servidor, cuándo y cuánto (tamaños, horarios), aunque no el contenido |
-| La autorización en el servidor | Un canal perfecto no impide que un socio con su propio token pida datos ajenos. En el backend común eso era posible (IDOR de `/api/elementos/{id}`); lo hemos corregido en el servidor (5, punto 9), no en el canal |
+| La autorización en el servidor | Un canal perfecto no impide que un socio con su propio token pida datos ajenos. En el backend común eso era posible (IDOR de `/api/elementos/{id}`); lo hemos corregido en el servidor (5, punto 10), no en el canal |
 | Un dispositivo comprometido | Con root se puede instrumentar la app y leer los datos antes de cifrarlos o después de descifrarlos |
 | El servidor de prácticas | Datos en memoria y una sola instancia (5, punto 8) |
 
@@ -213,7 +217,7 @@ Banderas: `android:debuggable` no aparece; `allowBackup=false`; `networkSecurity
 
 `gymit://entrada/{id}`, probado con el artefacto publicado y las seis entradas de la P3.3 (`2`, `999999`, `../../etc/passwd`, `-1`, `99999999999999999999` y `4`, que es una entrada de otro socio):
 
-- **Sin la sesión abierta, ninguna pasa de la pantalla de la huella.** Y como cada llamada externa es un arranque nuevo, que vuelve a bloquear la sesión (`MainActivity`), la huella se pide **en cada invocación**, también con la sesión abierta: el enlace no reutiliza una sesión ya abierta. Se pide una sola vez por llamada: los enlaces que llegan con `FLAG_ACTIVITY_NEW_TASK` se tratan en la misma actividad, para que Navigation no relance la tarea.
+- **Sin la sesión abierta, ninguna pasa de la pantalla de la huella.** Y cada llamada externa vuelve a bloquear la sesión, también con Gymit abierta: la actividad es `singleTask`, así que un enlace con la app abierta llega por `onNewIntent` (no apila otra instancia) y bloquea la sesión. La huella se pide **en cada invocación, una sola vez**: `MainActivity` guarda el enlace, se lo quita a Navigation (que, con `FLAG_ACTIVITY_NEW_TASK`, relanzaría la tarea) y lo abre la navegación después de la huella, sólo si encaja con `gymit://entrada/{id}`. Si no había ninguna sesión, el enlace espera: se abre encima del alta o del pase después de que el socio inicie sesión y ponga el dedo.
 - Con la huella: `2` abre el detalle; `999999` llega al servidor y da 404; `-1` **no llega al servidor** (el repositorio exige `1..999999999`); `4` llega al servidor y da 404 porque **el servidor sólo busca entre las entradas del propio socio** (el IDOR del backend común está cerrado); `../../etc/passwd` y el número que no cabe en un `Int` los descarta la navegación (`NavType.IntType`) antes de llegar a nuestro código.
 - En ningún caso se cerró la app (sin líneas `FATAL` de `AndroidRuntime`).
 - El mensaje de error es el mismo para «no existe», «es de otro» y «no válido», y el título de la pantalla no muestra el valor recibido.
@@ -236,15 +240,15 @@ R8 activo sobre **toda** la aplicación (`optimization { enable = true }`, sin `
 
 | Medida | Sin reducir | Reducido |
 |---|---|---|
-| Tamaño del APK | 57,9 MB (57 879 254 B) | 4,9 MB (4 915 540 B) |
-| Clases tras decompilar con jadx | 22 849 | 4 326 |
+| Tamaño del APK | 57,9 MB (57 895 666 B) | 4,9 MB (4 915 568 B) |
+| Clases tras decompilar con jadx | 22 858 | 4 339 |
 | Reglas aplicadas (`configuration.txt`) | — | 182 directivas, de las que 4 son nuestras |
 
 **Lo que la ofuscación no oculta** (medido decompilando el APK reducido):
 
 - `es.uma.seguridad.gymit.MainActivity` conserva su nombre (`mapping.txt`: se mapea sobre sí misma), porque el sistema la instancia por nombre desde el manifiesto. Además, R8 ha **integrado la medida de resiliencia dentro de `MainActivity`**: la comprobación está en la única clase con nombre legible. Ofuscar encarece entender el código, no encontrar la puerta.
 - Las cadenas siguen enteras: `https://localhost:8443/`, `gymit://entrada/{id}`, las rutas de la API (`api/dispositivo`...), los alias del Keystore (`gymit_sesion`, `gymit_pase`), los textos de la interfaz, la etiqueta `RESILIENCIA` y el resumen esperado del certificado.
-- Los nombres de los campos del JSON siguen legibles dentro de los serializadores generados, aunque las clases del modelo estén renombradas (`RespuestaLogin` → `hl2`).
+- Los nombres de los campos del JSON siguen legibles dentro de los serializadores generados, aunque las clases del modelo estén renombradas (`RespuestaLogin` → `ul2`).
 - `seeds.txt` lista 1 875 líneas de clases y miembros conservados.
 
 `mapping.txt` no sale del ordenador de quien construye y no se entrega.
@@ -263,12 +267,12 @@ R8 activo sobre **toda** la aplicación (`optimization { enable = true }`, sin `
 
 | Cifra | Valor |
 |---|---|
-| Dependencias declaradas en `app/build.gradle.kts` | 25 (incluidas las de pruebas) |
+| Dependencias declaradas en `app/build.gradle.kts` | 26 (`implementation` y `ksp`; sin contar las de pruebas ni las de depuración) |
 | Artefactos distintos en `releaseRuntimeClasspath` | 336 (orden de magnitud, no censo: la expresión cuenta también restricciones y versiones repetidas) |
 | Versiones abiertas (`+`, `latest.release`, rangos) en `gradle/libs.versions.toml` | Ninguna: todas fijas |
 | La que nos hizo mirar dos veces | `androidx.media3:media3-common`, que no elegimos (la arrastra CameraX) y añade `ACCESS_NETWORK_STATE`; y `androidx.profileinstaller`, que añade el único componente exportado que no es nuestro |
 
-Las dependencias propias del Bloque III son `androidx.biometric:biometric:1.1.0` y `androidx.fragment:fragment-ktx:1.8.5`. No hay SDK de publicidad, analítica ni telemetría.
+Las dependencias propias del Bloque III son `androidx.biometric:biometric:1.1.0`, `androidx.fragment:fragment-ktx:1.8.5` y `androidx.lifecycle:lifecycle-process:2.11.0` (para bloquear la sesión al pasar a segundo plano; ya estaba en el classpath como transitiva). No hay SDK de publicidad, analítica ni telemetría.
 
 ### 4.8 Lista de verificación
 
@@ -288,7 +292,7 @@ Las dependencias propias del Bloque III son `androidx.biometric:biometric:1.1.0`
 | Las pantallas sensibles no aparecen en la vista de recientes | Cumplido | `VentanaSegura()` en pase, historial, detalle, perfil y alta; miniatura en blanco (4.4) |
 | El portapapeles y las notificaciones se han revisado, aunque sea para declarar que no aplican | Cumplido (no aplican) | Búsqueda con control positivo; ni portapapeles ni `SelectionContainer` ni notificaciones (4.4) |
 | Las dependencias tienen versión fija y están inventariadas | Cumplido | Catálogo de versiones sin versiones abiertas; inventario en 4.7 |
-| La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | 57,9 MB → 4,9 MB; 22 849 → 4 326 clases; 4 reglas con su motivo en `reglas.keep` (4.5) |
+| La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | 57,9 MB → 4,9 MB; 22 858 → 4 339 clases; 4 reglas con su motivo en `reglas.keep` (4.5) |
 | La medida de resiliencia está documentada con su límite y con el tiempo medido | Cumplido | Comprobación de firma; eludida en 8–18 s de proceso mecánico; estimación de 10–20 min (4.6) |
 
 ---
@@ -299,16 +303,17 @@ Lo que decidimos no proteger, o proteger sólo en parte, y por qué. Un hallazgo
 
 1. **El token y los datos descifrados están en la memoria del proceso** mientras la app está abierta. El cifrado protege el disco, no el proceso. Con root o con un depurador sobre un artefacto depurable se pueden leer.
 2. **La clave de datos (`gymit_datos`) no pide huella**, sólo terminal desbloqueado. Con el móvil desbloqueado y la app abierta, quien tenga el móvil ve el historial y el selfie (como ve cualquier otra app abierta). Pedir el dedo en cada lectura haría la app inutilizable.
-3. **La clave del pase firma durante 120 s tras la huella.** Quien coja el móvil desbloqueado en esa ventana puede enseñar el pase del socio. A cambio no se pide el dedo cada 30 s.
+3. **La clave del pase firma durante 120 s tras la huella, y la sesión sigue abierta si se sale de la app menos de 2 minutos.** Quien coja el móvil desbloqueado en esa ventana puede enseñar el pase del socio o ver sus datos. A cambio no se pide el dedo cada 30 s ni cada vez que se cambia de app un momento.
 4. **La fecha de las entradas va en claro** en la copia local, para poder ordenar. Revela qué días hubo entradas, no a qué hora ni dónde (eso va cifrado). El número de filas y la forma de la tabla también se ven (cifrado por campos, no SQLCipher).
 5. **Vinculación del móvil con sólo la contraseña.** Iniciar sesión en otro móvil registra una clave nueva y desvincula la anterior. Quien conozca la contraseña de un socio puede llevarse su pase a otro móvil. No hay segundo factor ni aviso al móvil anterior.
 6. **No hay atestación de la clave (Key Attestation) ni de integridad del dispositivo.** El servidor acepta cualquier clave P-256 que le registre un socio autenticado; no comprueba que se haya generado en el Keystore de un móvil real y no modificado. Estaba previsto en el Bloque II y no se ha aplicado.
 7. **El torno decide abrir la puerta.** El servidor valida, pero un torno manipulado podría abrir sin preguntar. Lo que no puede es fabricar entradas en el historial de un socio. El token del personal se cifra sin huella (el torno está desatendido).
 8. **El backend es docente.** Datos y sesiones en memoria (se pierden al reiniciar; los socios tienen que volver a entrar y vincular), cuentas de prueba fijas, una sola instancia, sin registro persistente de auditoría. Escucha sólo en 127.0.0.1. No debe exponerse a Internet.
-9. **Autorización en el servidor: corregida, no auditada.** Cerramos el IDOR de `/api/elementos/{id}`, exigimos el rol en las rutas del personal, quitamos la escritura de `/api/elementos`, igualamos las respuestas del inicio de sesión y añadimos bloqueo tras 5 fallos y tokens aleatorios que caducan y se revocan. **Quién puede escribir qué:** sólo el socio puede registrar *su* clave (`/api/dispositivo` exige rol socio y escribe en su propia entrada); sólo el personal puede validar pases (`/api/pases/validar`), y la entrada que se apunta va al historial del socio *cuya firma se ha verificado*, no al que diga el torno. No hemos pasado una auditoría externa sobre el servidor.
-10. **Lo que la ofuscación no oculta**: la superficie (manifiesto), las cadenas (dirección, rutas, alias, etiqueta y resumen de la medida de resiliencia) y la estructura del modelo de datos (4.5).
-11. **La medida de resiliencia se elude** en minutos (4.6) y anuncia su existencia en el registro.
-12. **El artefacto publicado no conecta con el backend de prácticas** (3.1): sin un certificado de una CA pública no hay otra forma de no llevar anclas de laboratorio. El grupo auditor prueba el funcionamiento con la variante de depuración, que sí las lleva y además es depurable. Y el `pin-set` caduca el 31/12/2027.
-13. **`ACCESS_NETWORK_STATE`** viene de una dependencia que no elegimos (`media3-common`, por CameraX) y se deja (4.2).
-14. **Fugas que no aplican**: portapapeles y notificaciones (4.4).
-15. **No se usa Supabase**, contra lo previsto en el Bloque II. El grupo auditor tiene que desplegar *exactamente* nuestro backend; con un proyecto alojado en Supabase habríamos tenido que compartir credenciales de un servicio externo. Ampliamos el backend de la asignatura con lo que hacía falta (validación del pase, roles, IDOR).
+9. **El bloqueo por intentos permite bloquear la cuenta de otro.** Cinco contraseñas mal bloquean la cuenta 5 minutos también para su dueño, así que quien conozca un usuario y llegue al backend puede impedirle entrar (y vincular un móvil nuevo) repitiéndolo. Lo aceptamos frente a la alternativa de no limitar los intentos; un sistema real limitaría también por origen o retrasaría en lugar de bloquear. Las sesiones ya abiertas no se ven afectadas.
+10. **Autorización en el servidor: corregida, no auditada.** Cerramos el IDOR de `/api/elementos/{id}`, exigimos el rol en las rutas del personal, quitamos la escritura de `/api/elementos`, igualamos las respuestas del inicio de sesión y añadimos bloqueo tras 5 fallos y tokens aleatorios que caducan y se revocan. **Quién puede escribir qué:** sólo el socio puede registrar *su* clave (`/api/dispositivo` exige rol socio y escribe en su propia entrada); sólo el personal puede validar pases (`/api/pases/validar`), y la entrada que se apunta va al historial del socio *cuya firma se ha verificado*, no al que diga el torno. No hemos pasado una auditoría externa sobre el servidor.
+11. **Lo que la ofuscación no oculta**: la superficie (manifiesto), las cadenas (dirección, rutas, alias, etiqueta y resumen de la medida de resiliencia) y la estructura del modelo de datos (4.5).
+12. **La medida de resiliencia se elude** en minutos (4.6) y anuncia su existencia en el registro.
+13. **El artefacto publicado no conecta con el backend de prácticas** (3.1): sin un certificado de una CA pública no hay otra forma de no llevar anclas de laboratorio. El grupo auditor prueba el funcionamiento con la variante de depuración, que sí las lleva y además es depurable. Y el `pin-set` caduca el 31/12/2027.
+14. **`ACCESS_NETWORK_STATE`** viene de una dependencia que no elegimos (`media3-common`, por CameraX) y se deja (4.2).
+15. **Fugas que no aplican**: portapapeles y notificaciones (4.4).
+16. **No se usa Supabase**, contra lo previsto en el Bloque II. El grupo auditor tiene que desplegar *exactamente* nuestro backend; con un proyecto alojado en Supabase habríamos tenido que compartir credenciales de un servicio externo. Ampliamos el backend de la asignatura con lo que hacía falta (validación del pase, roles, IDOR).

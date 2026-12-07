@@ -67,7 +67,7 @@ Gymit es el carné digital de un gimnasio. Para entrar, el socio enseña en el t
 3. Genera en el Keystore el par EC P-256 `gymit_pase` (destruye el anterior) y manda la pública a `POST /api/dispositivo`. Desde ese momento, **sólo este móvil** puede producir pases válidos para esa cuenta.
 4. La sesión queda en memoria y la puerta biométrica pide la huella para cifrarla con `gymit_sesion` y guardarla.
 
-**Apertura de la app.** Cada arranque (desde el lanzador o por un enlace de otra app) bloquea la sesión guardada → «Abre Gymit» → `BiometricPrompt` con el cifrador de la sesión → si la huella es buena, se descifra y se abre. Esa misma huella abre también la ventana de 120 s de la clave del pase. Un cambio de configuración no vuelve a pedirla.
+**Apertura de la app.** Cada arranque, cada enlace que llega de otra app y cada vuelta tras más de 2 minutos fuera bloquean la sesión guardada → «Abre Gymit» → `BiometricPrompt` con el cifrador de la sesión → si la huella es buena, se descifra y se abre. Esa misma huella abre también la ventana de 120 s de la clave del pase. Un cambio de configuración no vuelve a pedirla.
 
 **El pase.** Cada 30 s: nonce aleatorio de 16 bytes, mensaje `gymit:v2:<usuario>:<emitido>:<nonce>`, firma ECDSA-SHA256 con `gymit_pase` y QR `mensaje:<firma base64url>`. Si la ventana de la huella ha caducado, el Keystore se niega a firmar y la pantalla pide el dedo.
 
@@ -157,9 +157,9 @@ El artefacto es **reproducible**: reconstruido desde un `git archive` de la etiq
 
 **6.4 · Paquete de entrega.** Ver el apartado 5 de esta memoria.
 
-**Backend modificado.** La P3.3 pide que, si se añade escritura, se diga quién puede escribir qué y dónde se comprueba: está en el punto 9 del apartado 5 del documento de diseño.
+**Backend modificado.** La P3.3 pide que, si se añade escritura, se diga quién puede escribir qué y dónde se comprueba: está en el punto 10 del apartado 5 del documento de diseño.
 
-**Mediciones clave del artefacto** (detalle en el apartado 4 del documento de diseño): 57,9 MB → 4,9 MB y 22 849 → 4 326 clases con R8; 5 permisos en el artefacto frente a los 2 que escribimos (las dependencias añadían 4 y retiramos `USE_FINGERPRINT`, que con `minSdk` 30 no se usa); 2 componentes exportados; 336 dependencias en el classpath frente a 25 declaradas; medida de resiliencia eludida en 8–18 s de proceso mecánico.
+**Mediciones clave del artefacto** (detalle en el apartado 4 del documento de diseño): 57,9 MB → 4,9 MB y 22 858 → 4 339 clases con R8; 5 permisos en el artefacto frente a los 2 que escribimos (las dependencias añadían 4 y retiramos `USE_FINGERPRINT`, que con `minSdk` 30 no se usa); 2 componentes exportados; 336 dependencias en el classpath frente a 26 declaradas; medida de resiliencia eludida en 8–18 s de proceso mecánico.
 
 ---
 

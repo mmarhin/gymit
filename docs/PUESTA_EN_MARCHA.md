@@ -13,7 +13,7 @@
 | `SHA256SUMS.txt` | Resúmenes SHA-256 de los cuatro APK |
 
 **SHA-256 del artefacto auditado** (`gymit-socio-3.0.apk`):
-`5302ffda9b97c734b5697ab63da12faaf50a7d8decd8f21a26301f19e41182f9`
+`aa5fa22ef3abc7e361a40094d8278e0a8a27a681fe76518f0a2ae06d65c7752b`
 
 Comprobación: `sha256sum -c SHA256SUMS.txt` (Linux), `shasum -a 256 *.apk` (macOS) o `(Get-FileHash .\gymit-socio-3.0.apk -Algorithm SHA256).Hash.ToLower()` (Windows).
 
