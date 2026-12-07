@@ -35,6 +35,7 @@ instancia. No debe exponerse a Internet.
 """
 
 import base64
+from collections import deque
 import binascii
 import hashlib
 import hmac
@@ -119,7 +120,10 @@ SESIONES = {}        # token -> {"usuario": ..., "caduca": epoch}
 FALLOS = {}          # usuario -> {"n": intentos, "hasta": epoch de fin de bloqueo}
 DISPOSITIVOS = {}    # usuario -> clave pública EC P-256 del móvil vinculado
 NONCES_USADOS = {}   # nonce -> emitido (se olvidan al caducar)
-REGISTRO_TORNO = []  # accesos concedidos y denegados, para el personal
+# Accesos concedidos y denegados, para el personal. Acotado: un torno (o quien
+# tenga un token de personal) mandando QR sin parar no hace crecer la memoria
+REGISTRO_TORNO = deque(maxlen=1000)
+_siguiente_acceso = 1
 
 MOTIVOS = {
     "no_es_un_pase": "No es un pase de Gymit",
@@ -249,7 +253,7 @@ class Manejador(BaseHTTPRequestHandler):
             if self._exigir(ROL_PERSONAL) is None:
                 return
             with _lock:
-                return self._responder(200, {"elementos": list(REGISTRO_TORNO[-200:])})
+                return self._responder(200, {"elementos": list(REGISTRO_TORNO)[-200:]})
 
         return self._responder(404, {"error": "Ruta no encontrada"})
 
@@ -391,7 +395,7 @@ class Manejador(BaseHTTPRequestHandler):
 
     def _apuntar(self, torno, concedido, usuario, motivo):
         """Apunta el acceso en el registro del torno y, si se concede, en el historial del socio."""
-        global _siguiente_id
+        global _siguiente_id, _siguiente_acceso
         hora = time.strftime("%H:%M:%S")
         with _lock:
             if concedido:
@@ -403,12 +407,13 @@ class Manejador(BaseHTTPRequestHandler):
                 })
                 _siguiente_id += 1
             REGISTRO_TORNO.append({
-                "id": len(REGISTRO_TORNO) + 1,
+                "id": _siguiente_acceso,
                 "titulo": ("Acceso concedido · %s" % USUARIOS[usuario]["nombre"]) if concedido
                 else "Acceso denegado · %s" % MOTIVOS.get(motivo, motivo),
                 "contenido": "%s · %s" % (usuario or "desconocido", hora),
                 "fecha": time.strftime("%Y-%m-%d"),
             })
+            _siguiente_acceso += 1
 
 
 class Servidor(ThreadingHTTPServer):
