@@ -56,10 +56,17 @@ object CifradoLocal {
         return cifrador.iv + cifrador.doFinal(claro)
     }
 
-    fun descifrar(alias: String, paquete: ByteArray, terminalDesbloqueado: Boolean): ByteArray {
+    /**
+     * Descifrar nunca crea la clave: si ya no existe (se borró al cerrar sesión),
+     * lo cifrado con ella es irrecuperable y se lanza IllegalStateException en
+     * lugar de generar una clave nueva que sólo serviría para fallar.
+     */
+    fun descifrar(alias: String, paquete: ByteArray): ByteArray {
         require(paquete.size > BYTES_NONCE) { "Paquete demasiado corto" }
+        val clave = (almacen().getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.secretKey
+            ?: throw IllegalStateException("No existe la clave $alias")
         val cifrador = Cipher.getInstance(TRANSFORMACION).apply {
-            init(Cipher.DECRYPT_MODE, clave(alias, terminalDesbloqueado), GCMParameterSpec(BITS_ETIQUETA, paquete, 0, BYTES_NONCE))
+            init(Cipher.DECRYPT_MODE, clave, GCMParameterSpec(BITS_ETIQUETA, paquete, 0, BYTES_NONCE))
         }
         return cifrador.doFinal(paquete, BYTES_NONCE, paquete.size - BYTES_NONCE)
     }
@@ -68,8 +75,8 @@ object CifradoLocal {
     fun cifrarTexto(alias: String, texto: String, terminalDesbloqueado: Boolean): String =
         Base64.encodeToString(cifrar(alias, texto.toByteArray(Charsets.UTF_8), terminalDesbloqueado), Base64.NO_WRAP)
 
-    fun descifrarTexto(alias: String, paquete: String, terminalDesbloqueado: Boolean): String =
-        String(descifrar(alias, Base64.decode(paquete, Base64.NO_WRAP), terminalDesbloqueado), Charsets.UTF_8)
+    fun descifrarTexto(alias: String, paquete: String): String =
+        String(descifrar(alias, Base64.decode(paquete, Base64.NO_WRAP)), Charsets.UTF_8)
 
     fun borrar(alias: String) {
         almacen().deleteEntry(alias)

@@ -3,7 +3,9 @@ package es.uma.seguridad.gymit.ui
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.view.Window
 import android.view.WindowManager
+import java.util.WeakHashMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
@@ -24,28 +26,31 @@ import androidx.compose.ui.platform.LocalContext
      - Perfil: DNI, correo y selfie.
      - Alta: la vista previa de la cámara frontal.
 
-   Lleva un contador porque en la transición entre dos pantallas seguras las
-   dos están compuestas a la vez: si la que sale quitara la marca, la que entra
-   se quedaría sin ella.
+   Lleva un contador POR VENTANA porque en la transición entre dos pantallas
+   seguras las dos están compuestas a la vez: si la que sale quitara la marca,
+   la que entra se quedaría sin ella. Por ventana y no global, para que las
+   pantallas de una ventana no decidan sobre la marca de otra.
 
    Lo que la marca no hace: no protege de una foto hecha con otro teléfono, ni
    de un servicio de accesibilidad que lea el árbol de la interfaz, ni de nada
    en un dispositivo con privilegios totales.
    ========================================================================== */
 
-private var pantallasSeguras = 0
+private val pantallasSeguras = WeakHashMap<Window, Int>()
 
 @Composable
 fun VentanaSegura() {
-    val actividad = LocalContext.current.buscarActividad() ?: return
-    DisposableEffect(actividad) {
-        pantallasSeguras++
-        actividad.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    val ventana = LocalContext.current.buscarActividad()?.window ?: return
+    DisposableEffect(ventana) {
+        pantallasSeguras[ventana] = (pantallasSeguras[ventana] ?: 0) + 1
+        ventana.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
-            pantallasSeguras--
-            if (pantallasSeguras <= 0) {
-                pantallasSeguras = 0
-                actividad.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            val quedan = (pantallasSeguras[ventana] ?: 1) - 1
+            if (quedan <= 0) {
+                pantallasSeguras.remove(ventana)
+                ventana.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            } else {
+                pantallasSeguras[ventana] = quedan
             }
         }
     }

@@ -29,13 +29,20 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
 
     private val preferencias = contexto.getSharedPreferences("sesion_torno", Context.MODE_PRIVATE)
 
-    // Se descifran una vez al crear el repositorio y quedan en memoria: leerlos en
-    // cada recomposición sería una operación del Keystore por fotograma del lector
+    // Se descifran una vez, en cargar() y fuera del hilo principal, y quedan en
+    // memoria: leerlos en cada recomposición sería una operación del Keystore
+    // por fotograma del lector
     @Volatile
-    private var token: String? = leer(CLAVE_TOKEN)
+    private var token: String? = null
 
     @Volatile
-    private var nombre: String? = leer(CLAVE_NOMBRE)
+    private var nombre: String? = null
+
+    /** Lee la sesión guardada (si la hay). Se llama una vez al arrancar el torno. */
+    suspend fun cargar() = withContext(Dispatchers.IO) {
+        token = leer(CLAVE_TOKEN)
+        nombre = token?.let { leer(CLAVE_NOMBRE) }
+    }
 
     fun haySesion() = token != null
 
@@ -136,7 +143,7 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
     private fun leer(campo: String): String? {
         val guardado = preferencias.getString(campo, null) ?: return null
         return try {
-            CifradoLocal.descifrarTexto(ALIAS, guardado, terminalDesbloqueado = false)
+            CifradoLocal.descifrarTexto(ALIAS, guardado)
         } catch (e: Exception) {
             // Ilegible (clave borrada o fichero tocado): se descarta y hay que volver a entrar
             preferencias.edit().clear().commit()

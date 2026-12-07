@@ -92,6 +92,8 @@ fun AppTorno(vistaModelo: VistaModeloTorno) {
     val pantalla by vistaModelo.pantalla.collectAsState()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (pantalla) {
+            // Unos milisegundos, mientras se lee la sesión guardada: fondo de la app y nada más
+            Pantalla.Arrancando -> Box(Modifier.fillMaxSize())
             Pantalla.Acceso -> {
                 val estado by vistaModelo.acceso.collectAsState()
                 PantallaAccesoPersonal(estado.cargando, estado.error, vistaModelo::entrar)

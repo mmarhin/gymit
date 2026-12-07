@@ -11,7 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class Pantalla { Acceso, Escaner, Registro }
+/** Arrancando: mientras se lee la sesión guardada, sin enseñar todavía ni el acceso ni el escáner. */
+enum class Pantalla { Arrancando, Acceso, Escaner, Registro }
 
 /** Estado del formulario de acceso del personal. */
 data class EstadoAcceso(val cargando: Boolean = false, val error: String? = null)
@@ -21,7 +22,7 @@ data class Lectura(val veredicto: Veredicto, val hora: Long)
 
 class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() {
 
-    private val _pantalla = MutableStateFlow(if (repositorio.haySesion()) Pantalla.Escaner else Pantalla.Acceso)
+    private val _pantalla = MutableStateFlow(Pantalla.Arrancando)
     val pantalla: StateFlow<Pantalla> = _pantalla.asStateFlow()
 
     private val _acceso = MutableStateFlow(EstadoAcceso())
@@ -32,6 +33,13 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
 
     private val _registro = MutableStateFlow<Resultado<List<Acceso>>?>(null)
     val registro: StateFlow<Resultado<List<Acceso>>?> = _registro.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repositorio.cargar()
+            _pantalla.value = if (repositorio.haySesion()) Pantalla.Escaner else Pantalla.Acceso
+        }
+    }
 
     val personal: String get() = repositorio.nombrePersonal()
 

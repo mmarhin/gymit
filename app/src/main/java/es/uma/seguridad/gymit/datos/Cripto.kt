@@ -112,11 +112,11 @@ object Cripto {
     // La implementación es común a las dos apps: comun/.../seguridad/CifradoLocal.kt
     fun cifrarDatos(claro: ByteArray): ByteArray = CifradoLocal.cifrar(ALIAS_DATOS, claro, terminalDesbloqueado = true)
 
-    fun descifrarDatos(paquete: ByteArray): ByteArray = CifradoLocal.descifrar(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
+    fun descifrarDatos(paquete: ByteArray): ByteArray = CifradoLocal.descifrar(ALIAS_DATOS, paquete)
 
     fun cifrarTexto(texto: String): String = CifradoLocal.cifrarTexto(ALIAS_DATOS, texto, terminalDesbloqueado = true)
 
-    fun descifrarTexto(paquete: String): String = CifradoLocal.descifrarTexto(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
+    fun descifrarTexto(paquete: String): String = CifradoLocal.descifrarTexto(ALIAS_DATOS, paquete)
 
     /* ----------------------------------------------------------------------
        LA CLAVE DEL PASE: la credencial de acceso al gimnasio.
