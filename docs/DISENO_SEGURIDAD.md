@@ -69,7 +69,7 @@ En el torno hay una cuarta, `gymit_torno_sesion` (AES-256-GCM, sin condición de
 
 ### 2.2 Qué se cifra y cómo
 
-- **Sesión.** `token\0usuario\0nombre\0rol` se cifra **de una vez** (una operación = una huella) y se guarda como `nonce:cifrado` en base64 en `shared_prefs/sesion.xml`. Al guardar y al abrir, el cifrador se entrega a `BiometricPrompt` y sólo vuelve utilizable si la huella es buena: saltarse la pantalla de la huella no sirve de nada, porque al otro lado no hay datos descifrados. La sesión se abre una vez por arranque y vive en memoria hasta que el proceso muere.
+- **Sesión.** `token\0usuario\0nombre\0rol` se cifra **de una vez** (una operación = una huella) y se guarda como `nonce:cifrado` en base64 en `shared_prefs/sesion.xml`. Al guardar y al abrir, el cifrador se entrega a `BiometricPrompt` y sólo vuelve utilizable si la huella es buena: saltarse la pantalla de la huella no sirve de nada, porque al otro lado no hay datos descifrados. La sesión se abre con la huella **en cada arranque de la app**, también cuando se llega por un enlace lanzado desde otra app. Sobrevive en memoria a un cambio de configuración (girar, modo oscuro) y se vuelve a bloquear en el siguiente arranque.
 - **Historial local** (Room, `gymit.db`). `titulo` y `contenido` van cifrados por campo con `gymit_datos`; `propietario` es el SHA-256 del usuario, no el usuario; `fecha` queda en claro porque la consulta ordena por ella (declarado en 5).
 - **Selfie.** El JPEG se cifra entero (nonce de 12 bytes + texto cifrado con etiqueta) y el nombre del fichero es el SHA-256 del usuario. Se escribe en un temporal y se renombra, para que nunca quede un fichero a medias.
 - **Nonces.** Los genera el Keystore en cada `init()`; no se fijan ni se reutilizan. GCM con etiqueta de 128 bits: un paquete alterado no se descifra (`AEADBadTagException`) y se descarta.
@@ -79,7 +79,7 @@ En el torno hay una cuarta, `gymit_torno_sesion` (AES-256-GCM, sin condición de
 | Situación | Comportamiento |
 |---|---|
 | El móvil no tiene huella | Se comprueba **antes** de enviar la contraseña (`BiometricManager`): no se inicia sesión, no se crea ninguna clave y la app explica cómo registrar una huella. Nunca se guarda nada en claro |
-| Se registra una huella nueva | `gymit_sesion` y `gymit_pase` quedan invalidadas (`KeyPermanentlyInvalidatedException`): se descarta la sesión y, con ella, la copia local, el selfie y las tres claves; hay que volver a entrar, lo que vuelve a vincular el móvil. Un fallo pasajero del Keystore no borra nada: se avisa y se reintenta |
+| Se registra una huella nueva | `gymit_sesion` y `gymit_pase` quedan invalidadas (`KeyPermanentlyInvalidatedException`): se descarta la sesión y, con ella, la copia local, el selfie y las tres claves; hay que volver a entrar, lo que vuelve a vincular el móvil, y la pantalla de acceso explica por qué. Un fallo pasajero del Keystore no borra nada: se avisa y se reintenta |
 | Falla algo a mitad del inicio de sesión (p. ej. el registro de la clave) | Se revoca en el servidor el token recién emitido y se destruye la clave del pase: no queda nada a medias |
 | Paquete alterado en disco | GCM no lo descifra; se descarta (sesión, fila del historial o selfie) |
 | Cierre de sesión | Se revoca el token en el servidor, se borran el selfie y la copia local, y se **destruyen las tres claves**: cualquier resto cifrado queda irrecuperable |
@@ -175,6 +175,7 @@ Todo con el backend parado y desde `backend/`:
 
 - El APK de publicación se firma con la **clave del grupo**: `claves-grupo.jks`, alias `grupo`, RSA 3072, validez de 10 años, PKCS12.
   `apksigner` → `CN=Gymit grupo K, OU=Seguridad en Entornos Moviles, O=Universidad de Malaga, L=Malaga, ST=Malaga, C=ES`, SHA-256 del certificado `f7e67c9505c74499ca724623091348af2aff02f0e53409e1644606b9496106e6`. Esquema v2.
+- **Artefacto reproducible.** Sin la revisión de git (`vcsInfo`) ni el bloque de dependencias cifrado para Play (`dependenciesInfo`), dos compilaciones del mismo código dan el mismo APK, bit a bit. Comprobado reconstruyendo desde un `git archive` de la etiqueta `bloque-3`: mismo SHA-256 que el entregado.
 - `claves-grupo.jks` y `claves.properties` están en `.gitignore` y **no aparecen en ningún commit** (`git log --all --name-only | grep -E "jks|claves.properties"` no devuelve nada). Quien clone el repositorio construye la variante de publicación igualmente, sin firmar.
 - **Custodia:**
   - **Quién la guarda y dónde:** Alberto Bartolomé Iruela, en su equipo, fuera del repositorio. Junto a ella, y con la misma custodia, `backend/certs/ca.key` y `backend/certs/reserva.key`.
@@ -212,7 +213,7 @@ Banderas: `android:debuggable` no aparece; `allowBackup=false`; `networkSecurity
 
 `gymit://entrada/{id}`, probado con el artefacto publicado y las seis entradas de la P3.3 (`2`, `999999`, `../../etc/passwd`, `-1`, `99999999999999999999` y `4`, que es una entrada de otro socio):
 
-- **Sin la sesión abierta, ninguna pasa de la pantalla de la huella.** Y como cada llamada externa relanza la actividad, la huella se pide **en cada invocación**, también con la sesión abierta: el enlace no reutiliza una sesión ya abierta.
+- **Sin la sesión abierta, ninguna pasa de la pantalla de la huella.** Y como cada llamada externa es un arranque nuevo, que vuelve a bloquear la sesión (`MainActivity`), la huella se pide **en cada invocación**, también con la sesión abierta: el enlace no reutiliza una sesión ya abierta. Se pide una sola vez por llamada: los enlaces que llegan con `FLAG_ACTIVITY_NEW_TASK` se tratan en la misma actividad, para que Navigation no relance la tarea.
 - Con la huella: `2` abre el detalle; `999999` llega al servidor y da 404; `-1` **no llega al servidor** (el repositorio exige `1..999999999`); `4` llega al servidor y da 404 porque **el servidor sólo busca entre las entradas del propio socio** (el IDOR del backend común está cerrado); `../../etc/passwd` y el número que no cabe en un `Int` los descarta la navegación (`NavType.IntType`) antes de llegar a nuestro código.
 - En ningún caso se cerró la app (sin líneas `FATAL` de `AndroidRuntime`).
 - El mensaje de error es el mismo para «no existe», «es de otro» y «no válido», y el título de la pantalla no muestra el valor recibido.
@@ -235,8 +236,8 @@ R8 activo sobre **toda** la aplicación (`optimization { enable = true }`, sin `
 
 | Medida | Sin reducir | Reducido |
 |---|---|---|
-| Tamaño del APK | 57,9 MB (57 871 183 B) | 4,9 MB (4 923 817 B) |
-| Clases tras decompilar con jadx | 22 845 | 4 328 |
+| Tamaño del APK | 57,9 MB (57 879 254 B) | 4,9 MB (4 915 540 B) |
+| Clases tras decompilar con jadx | 22 849 | 4 326 |
 | Reglas aplicadas (`configuration.txt`) | — | 182 directivas, de las que 4 son nuestras |
 
 **Lo que la ofuscación no oculta** (medido decompilando el APK reducido):
@@ -253,7 +254,7 @@ R8 activo sobre **toda** la aplicación (`optimization { enable = true }`, sin `
 - **Qué hace.** Al arrancar, `Resiliencia.comprobar()` calcula el SHA-256 del certificado con el que está firmado el APK instalado y lo compara con el del grupo. Si no coincide, en publicación **la app se niega a vincular el móvil** (no genera la clave del pase ni la registra en el servidor), así que una copia reempaquetada no puede producir pases válidos. Registra el resultado con la etiqueta `RESILIENCIA` también en publicación, para poder observarla.
 - **Contra quién.** Contra quien distribuye una copia modificada de Gymit (por ejemplo, para capturar credenciales) y espera que funcione como la original.
 - **Validada con positivo y negativo.** El artefacto oficial registra `Firma correcta`. El mismo APK **sólo refirmado** con otra clave registra `FIRMA DISTINTA DE LA ESPERADA` con los dos resúmenes; el inicio de sesión falla con un error genérico y el servidor sólo ve `login` y `logout`, sin `dispositivo`.
-- **Cuánto cuesta eludirla, medido.** La eludimos nosotros: `apktool d`, sustituir en `MainActivity.smali` el resumen esperado por el de una clave propia (se encuentra buscando la cadena de 64 caracteres hexadecimales, o la etiqueta `RESILIENCIA`), `apktool b`, `zipalign` y `apksigner`. El proceso mecánico tardó **18 segundos**; sabiendo dónde mirar, la búsqueda es inmediata. La copia parcheada registra `Firma correcta` y vincula el móvil. Estimamos que **10–20 minutos** para alguien con práctica que no conozca el código.
+- **Cuánto cuesta eludirla, medido.** La eludimos nosotros: `apktool d`, sustituir en `MainActivity.smali` el resumen esperado por el de una clave propia (se encuentra buscando la cadena de 64 caracteres hexadecimales, o la etiqueta `RESILIENCIA`), `apktool b`, `zipalign` y `apksigner`. El proceso mecánico tardó **18 s** la primera vez y **8 s** al repetirlo sobre el artefacto definitivo, ya con las órdenes preparadas; sabiendo dónde mirar, la búsqueda es inmediata. La copia parcheada registra `Firma correcta` y vincula el móvil. Estimamos que **10–20 minutos** para alguien con práctica que no conozca el código.
 - **Qué pasaría si la eludiesen.** Tendrían una copia que funciona como la original y que el servidor no distingue. Lo que **no** obtendrían es la credencial de un socio existente: la clave del pase la genera el Keystore del móvil en el que se instala la copia, y el socio tendría que iniciar sesión en ella. Por eso esta medida no protege el activo principal; lo protege el Keystore.
 - **Su precio.** El artefacto anuncia en el registro que la medida existe, su etiqueta y, cuando falla, los dos resúmenes que compara. No hay regla `-keep` para `Resiliencia`: ponerla escribiría su nombre en claro.
 - **Por qué ésta y no las otras dos.** La detección de root da falsos positivos en el emulador (las imágenes se compilan con claves de prueba) y la de instrumentación no protege nada que no proteja ya el Keystore.
@@ -287,8 +288,8 @@ Las dependencias propias del Bloque III son `androidx.biometric:biometric:1.1.0`
 | Las pantallas sensibles no aparecen en la vista de recientes | Cumplido | `VentanaSegura()` en pase, historial, detalle, perfil y alta; miniatura en blanco (4.4) |
 | El portapapeles y las notificaciones se han revisado, aunque sea para declarar que no aplican | Cumplido (no aplican) | Búsqueda con control positivo; ni portapapeles ni `SelectionContainer` ni notificaciones (4.4) |
 | Las dependencias tienen versión fija y están inventariadas | Cumplido | Catálogo de versiones sin versiones abiertas; inventario en 4.7 |
-| La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | 57,9 MB → 4,9 MB; 22 845 → 4 328 clases; 4 reglas con su motivo en `reglas.keep` (4.5) |
-| La medida de resiliencia está documentada con su límite y con el tiempo medido | Cumplido | Comprobación de firma; eludida en 18 s de proceso mecánico; estimación de 10–20 min (4.6) |
+| La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | 57,9 MB → 4,9 MB; 22 849 → 4 326 clases; 4 reglas con su motivo en `reglas.keep` (4.5) |
+| La medida de resiliencia está documentada con su límite y con el tiempo medido | Cumplido | Comprobación de firma; eludida en 8–18 s de proceso mecánico; estimación de 10–20 min (4.6) |
 
 ---
 

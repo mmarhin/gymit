@@ -56,7 +56,7 @@ Gymit es el carné digital de un gimnasio. Para entrar, el socio enseña en el t
 ```
 
 - **Capas.** Pantallas (Compose) que sólo dibujan estados; un `VistaModelo` que los sostiene; un `Repositorio` que es la única puerta a los datos (red, base de datos, selfie, sesión y pase); y `Cripto`, el único sitio que toca el Keystore. Todo el trabajo de red y disco va en corrutinas en `Dispatchers.IO`.
-- **Módulos Gradle.** `:app` (socio), `:torno` y `:comun` (marca, tema y el formato del pase, que comparten las dos apps).
+- **Módulos Gradle.** `:app` (socio), `:torno` y `:comun` (marca, tema, el formato del pase y el cifrado local con el Keystore, que comparten las dos apps).
 - **Tecnología.** Kotlin 2.4, Jetpack Compose (Material 3), Navigation Compose, Room, Retrofit + OkHttp + kotlinx.serialization, CameraX, ZXing y AndroidX Biometric. `minSdk` 30, `targetSdk` 37.
 
 ### 1.3 Cómo funciona cada operación
@@ -67,7 +67,7 @@ Gymit es el carné digital de un gimnasio. Para entrar, el socio enseña en el t
 3. Genera en el Keystore el par EC P-256 `gymit_pase` (destruye el anterior) y manda la pública a `POST /api/dispositivo`. Desde ese momento, **sólo este móvil** puede producir pases válidos para esa cuenta.
 4. La sesión queda en memoria y la puerta biométrica pide la huella para cifrarla con `gymit_sesion` y guardarla.
 
-**Apertura de la app.** Hay sesión guardada → «Abre Gymit» → `BiometricPrompt` con el cifrador de la sesión → si la huella es buena, se descifra y se abre. Esa misma huella abre también la ventana de 120 s de la clave del pase.
+**Apertura de la app.** Cada arranque (desde el lanzador o por un enlace de otra app) bloquea la sesión guardada → «Abre Gymit» → `BiometricPrompt` con el cifrador de la sesión → si la huella es buena, se descifra y se abre. Esa misma huella abre también la ventana de 120 s de la clave del pase. Un cambio de configuración no vuelve a pedirla.
 
 **El pase.** Cada 30 s: nonce aleatorio de 16 bytes, mensaje `gymit:v2:<usuario>:<emitido>:<nonce>`, firma ECDSA-SHA256 con `gymit_pase` y QR `mensaje:<firma base64url>`. Si la ventana de la huella ha caducado, el Keystore se niega a firmar y la pantalla pide el dedo.
 
@@ -151,7 +151,7 @@ También se cerraron los dos caminos no felices de la P3.1: el móvil sin huella
 - **Medida de resiliencia:** la comprobación de la firma, una sola para el grupo, que además bloquea la vinculación del móvil en una copia reempaquetada.
 - **Enlace profundo:** rango validado en el cliente y propiedad en el servidor.
 
-Desde un clon limpio, `./gradlew assembleRelease` construye las dos apps sin firmar (sin `claves.properties` la firma se omite, no falla). Verificado sobre el artefacto consolidado: sin `debuggable`, `allowBackup=false` y sin excepciones de confianza fuera de `localhost`. El estado entregado lleva la etiqueta **`bloque-3`**.
+El artefacto es **reproducible**: reconstruido desde un `git archive` de la etiqueta, con la clave del grupo, da el mismo SHA-256 que el entregado. Desde un clon limpio, `./gradlew assembleRelease` construye las dos apps sin firmar (sin `claves.properties` la firma se omite, no falla). Verificado sobre el artefacto consolidado: sin `debuggable`, `allowBackup=false` y sin excepciones de confianza fuera de `localhost`. El estado entregado lleva la etiqueta **`bloque-3`**.
 
 **6.3 · Documento de diseño.** Los cinco apartados completos, con la lista de verificación de la sección 5 dentro (4.8): 14 puntos cumplidos y 2 «no aplica», con su justificación.
 
@@ -159,7 +159,7 @@ Desde un clon limpio, `./gradlew assembleRelease` construye las dos apps sin fir
 
 **Backend modificado.** La P3.3 pide que, si se añade escritura, se diga quién puede escribir qué y dónde se comprueba: está en el punto 9 del apartado 5 del documento de diseño.
 
-**Mediciones clave del artefacto** (detalle en el apartado 4 del documento de diseño): 57,9 MB → 4,9 MB y 22 845 → 4 328 clases con R8; 5 permisos en el artefacto frente a los 2 que escribimos (las dependencias añadían 4 y retiramos `USE_FINGERPRINT`, que con `minSdk` 30 no se usa); 2 componentes exportados; 336 dependencias en el classpath frente a 25 declaradas; medida de resiliencia eludida en 18 s de proceso mecánico.
+**Mediciones clave del artefacto** (detalle en el apartado 4 del documento de diseño): 57,9 MB → 4,9 MB y 22 849 → 4 326 clases con R8; 5 permisos en el artefacto frente a los 2 que escribimos (las dependencias añadían 4 y retiramos `USE_FINGERPRINT`, que con `minSdk` 30 no se usa); 2 componentes exportados; 336 dependencias en el classpath frente a 25 declaradas; medida de resiliencia eludida en 8–18 s de proceso mecánico.
 
 ---
 
