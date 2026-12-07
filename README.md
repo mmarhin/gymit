@@ -74,7 +74,7 @@ Hace falta Android Studio con el SDK y un JDK 17 o superior (el de Android Studi
    python3 servidor.py                # https://127.0.0.1:8443
    ```
 
-   Si generas certificados nuevos, la CA y los pines cambian: hay que copiar `certs/ca.pem` a `app/src/main/res/raw/ca_gymit.crt` y `torno/src/main/res/raw/ca_gymit.crt` y poner los dos pines que imprime el guion en los dos `network_security_config.xml`.
+   Si generas certificados nuevos, la CA y los pines cambian: hay que copiar `certs/ca.pem` a `app/src/debug/res/raw/ca_gymit.crt` y `torno/src/debug/res/raw/ca_gymit.crt` y poner los dos pines que imprime el guion en los cuatro `network_security_config.xml` (main y debug de cada app).
 
 3. **Llevar el puerto al dispositivo e instalar.** La app apunta a `https://localhost:8443/`:
 

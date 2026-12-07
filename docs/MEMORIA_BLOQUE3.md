@@ -97,7 +97,7 @@ Gymit es el carné digital de un gimnasio. Para entrar, el socio enseña en el t
 
 ## 2. Documento de grupo de la P3.1 · Cifrar el almacenamiento local
 
-**Qué se pedía al grupo:** decidir qué datos de la app se cifran, con qué clave y bajo qué condiciones, y llevarlo al apartado 2 del documento de diseño.
+**Qué se pedía al grupo** (sección 6 de la P3.1): consolidar en la rama principal una única implementación del cifrado y comprobar que la app sigue funcionando (acceso, listado, detalle y cierre de sesión); completar el **inventario de datos sensibles** con el control aplicado, el adversario contra el que protege y lo que queda fuera; y empezar el documento de diseño con el apartado 2 redactado.
 
 **Qué hemos hecho en Gymit.** El trabajo individual de la P3.1 se hizo sobre el proyecto base (una sola clave AES con huella para la sesión). En Gymit había más datos que proteger y con necesidades distintas, así que lo hemos llevado a **tres claves**:
 
@@ -105,7 +105,9 @@ Gymit es el carné digital de un gimnasio. Para entrar, el socio enseña en el t
 2. **El historial y el selfie** necesitan leerse a menudo y desde hilos sin pantalla, así que una clave con huella por operación era inviable. Les dimos una clave propia, sin huella pero sólo utilizable con el terminal desbloqueado, y cifrado por campos en Room (no SQLCipher: otra biblioteca nativa para cuatro columnas). El propietario se guarda como resumen y el nombre del fichero del selfie también.
 3. **La credencial de acceso**, que el Bloque II dejaba pendiente: una clave de **firma** EC P-256 no exportable, con ventana de 120 s tras la huella. Es la pieza central del proyecto y la que da sentido al requisito de almacenamiento: el dato más sensible no se cifra, **se queda en el Keystore** y nunca sale.
 
-También se cerraron los dos caminos no felices de la P3.1: el móvil sin huella (la app se niega a guardar nada en claro y lo explica) y la huella nueva (las claves se invalidan, la sesión se descarta y hay que volver a entrar).
+También se cerraron los dos caminos no felices de la P3.1: el móvil sin huella (se comprueba antes de enviar la contraseña, no se guarda nada y se explica cómo registrarla) y la huella nueva (las claves se invalidan, se descarta todo lo local del socio y hay que volver a entrar).
+
+**Inventario de datos sensibles:** completo en el apartado 2.4 del documento de diseño, dato a dato.
 
 **Comprobación** sobre el artefacto publicado: `run-as` imposible (no depurable) y, con root, sólo paquetes cifrados en `sesion.xml`, en `gymit.db` y en `files/selfie/`. Detalle en el apartado 2 del documento de diseño.
 
@@ -115,22 +117,23 @@ También se cerraron los dos caminos no felices de la P3.1: el móvil sin huella
 
 ## 3. Documento de grupo de la P3.2 · Interceptar el tráfico y cerrarlo
 
-**Qué se pedía al grupo:** la política de red de la app, la decisión sobre el anclaje y el procedimiento de rotación, para el apartado 3 del documento de diseño.
+**Qué se pedía al grupo** (sección 6 de la P3.2): una única configuración de red en la rama principal con las excepciones de desarrollo separadas en el bloque de depuración y ninguna en la publicada; una decisión razonada sobre el anclaje en producción; y el apartado 3 del documento de diseño (política de red, decisión, rotación y lo que el canal no protege).
 
 **Qué hemos hecho en Gymit.**
 
 - **Backend sólo TLS.** El servidor del grupo no tiene modo en claro y exige TLS 1.2 o superior. El certificado lo emite una **CA del grupo** (`generar_certificado.sh`), con los nombres `localhost`, `127.0.0.1` y `10.0.2.2`.
 - **Dirección estable.** La app usa `https://localhost:8443/` y el puerto llega con `adb reverse`. En la práctica individual la IP de la red local cambiaba con el router y había que rehacer el certificado y la app; así no cambia nunca, ni en el emulador ni en un móvil por USB.
-- **Política declarativa** en `network_security_config.xml`, igual en las dos apps: nada en claro, CA del sistema para todo lo demás y, para `localhost`, sólo la CA del grupo más el anclaje.
+- **Política declarativa** en `network_security_config.xml`, igual en las dos apps: nada en claro, sólo las CA del sistema (nunca las del usuario) y, para `localhost`, anclaje de la clave del servidor.
+- **Excepciones de desarrollo separadas** (6.1 de la P3.2): la CA del laboratorio sólo está en `src/debug/`, dentro de `<debug-overrides>`. El artefacto publicado no la lleva ni como recurso, y por eso no conecta con el backend de prácticas: el funcionamiento se prueba con la variante de depuración y se audita la de publicación.
 - **Anclaje de la clave pública del servidor, con una clave de reserva.** Anclar la clave y no el certificado permite renovar el certificado sin tocar la app; la reserva permite cambiar de clave sin publicar otra versión. El `pin-set` caduca a finales de 2027.
 - **Un único anclaje.** No añadimos `CertificatePinner` en OkHttp: dos sitios que mantener, y el riesgo de dejar en el artefacto un anclaje muerto (el hallazgo que la P3.3 describe en el proyecto base).
 - **El torno**, que en el Bloque II también hablaba en claro, va por el mismo canal.
 
 **Procedimiento de rotación** (detalle en 3.4 del documento de diseño): renovar el certificado reutilizando la clave (`./generar_certificado.sh`, sin tocar la app); cambiar de clave (`ROTAR=1 ./generar_certificado.sh`: la reserva pasa a ser la actual, las apps instaladas siguen funcionando y se publica una versión con la nueva reserva); y cambiar de CA (exige publicar una versión).
 
-**Comprobación:** inicio de sesión del artefacto publicado contra el backend en TLS; `curl` sin la CA falla; HTTP no responde.
+**Comprobación:** con la variante de depuración, inicio de sesión, vinculación e historial contra el backend en TLS, y la validación del torno automatizada en `ValidacionPaseTest`; con la publicada, la conexión falla como se espera; `curl` sin la CA falla y HTTP no responde.
 
-**La decisión discutible** está escrita en el documento de diseño (3.3): la CA del grupo viaja en el artefacto publicado, acotada a `localhost`, porque sin ella el grupo auditor no podría usar la app.
+**Decisión razonada sobre el anclaje en producción** (6.2 de la P3.2): sí, de la clave y con reserva. El párrafo completo, con el valor de lo que viaja, quién administra el certificado, el coste de una versión de urgencia y la velocidad de actualización, está en el apartado 3.3 del documento de diseño; lo que el canal no protege, en el 3.6.
 
 ---
 
@@ -144,19 +147,19 @@ También se cerraron los dos caminos no felices de la P3.1: el móvil sin huella
 
 - **Manifiesto:** `allowBackup=false`, configuración de red, sin `usesCleartextTraffic`, un solo componente propio exportado. No se puso `tools:replace`: ninguna dependencia declara `allowBackup`, así que sería inerte (la P3.3 avisa de ello), y sin él la fusión del manifiesto nos avisaría si alguna lo declarase en el futuro.
 - **Las cinco fugas:** `VentanaSegura` en las pantallas con datos (y se quitó `FLAG_SECURE` de toda la ventana), `Registro` sólo en depuración, interceptor de OkHttp sólo en depuración, reglas de copia para nube y transferencia, y portapapeles y notificaciones verificados como «no aplica».
-- **R8:** activo en las dos apps, sin `packageScope`, con 4 reglas propias justificadas en `keepRules/reglas.keep`.
+- **R8:** activo en las dos apps, sin `packageScope`, con las reglas propias justificadas en `keepRules/reglas.keep` (4 en la app del socio y 3 en el torno, que no usa Room).
 - **Medida de resiliencia:** la comprobación de la firma, una sola para el grupo, que además bloquea la vinculación del móvil en una copia reempaquetada.
 - **Enlace profundo:** rango validado en el cliente y propiedad en el servidor.
 
 Desde un clon limpio, `./gradlew assembleRelease` construye las dos apps sin firmar (sin `claves.properties` la firma se omite, no falla). Verificado sobre el artefacto consolidado: sin `debuggable`, `allowBackup=false` y sin excepciones de confianza fuera de `localhost`. El estado entregado lleva la etiqueta **`bloque-3`**.
 
-**6.3 · Documento de diseño.** Los cinco apartados completos, con la lista de verificación de la sección 5 dentro (4.8): 13 puntos cumplidos, 2 «no aplica» y 1 parcial, justificado.
+**6.3 · Documento de diseño.** Los cinco apartados completos, con la lista de verificación de la sección 5 dentro (4.8): 14 puntos cumplidos y 2 «no aplica», con su justificación.
 
 **6.4 · Paquete de entrega.** Ver el apartado 5 de esta memoria.
 
 **Backend modificado.** La P3.3 pide que, si se añade escritura, se diga quién puede escribir qué y dónde se comprueba: está en el punto 9 del apartado 5 del documento de diseño.
 
-**Mediciones clave del artefacto** (detalle en el apartado 4 del documento de diseño): 57,9 MB → 4,9 MB y 22 842 → 4 321 clases con R8; 6 permisos en el artefacto frente a los 2 que escribimos; 2 componentes exportados; 336 dependencias en el classpath frente a 25 declaradas; medida de resiliencia eludida en 18 s de proceso mecánico.
+**Mediciones clave del artefacto** (detalle en el apartado 4 del documento de diseño): 57,9 MB → 4,9 MB y 22 845 → 4 328 clases con R8; 5 permisos en el artefacto frente a los 2 que escribimos (las dependencias añadían 4 y retiramos `USE_FINGERPRINT`, que con `minSdk` 30 no se usa); 2 componentes exportados; 336 dependencias en el classpath frente a 25 declaradas; medida de resiliencia eludida en 18 s de proceso mecánico.
 
 ---
 
@@ -165,7 +168,8 @@ Desde un clon limpio, `./gradlew assembleRelease` construye las dos apps sin fir
 | Para | Qué | Dónde |
 |---|---|---|
 | Profesor | Proyecto completo con el código fuente | Repositorio, etiqueta `bloque-3` (o `gymit-codigo-bloque3.zip`) |
-| Grupo auditor | APK de publicación firmado y reducido | `gymit-socio-3.0.apk` (y `gymit-torno-3.0.apk`) |
+| Grupo auditor | APK de publicación firmado y reducido (el que se audita) | `gymit-socio-3.0.apk` (y `gymit-torno-3.0.apk`) |
+| Grupo auditor | Variante de depuración, para usar la app contra el backend | `gymit-socio-3.0-prueba.apk` (y `gymit-torno-3.0-prueba.apk`) |
 | Grupo auditor | Su resumen SHA-256 | En la nota de puesta en marcha y en `SHA256SUMS.txt` |
 | Grupo auditor | Documento de diseño de seguridad | `DISENO_SEGURIDAD.pdf` |
 | Grupo auditor | Nota de puesta en marcha (probada por alguien que no la escribió) | `PUESTA_EN_MARCHA.pdf` |

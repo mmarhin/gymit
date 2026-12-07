@@ -46,7 +46,7 @@ Gymit es el carné digital de un gimnasio. Son dos aplicaciones y un backend:
 | Descartado | Por qué |
 |---|---|
 | Dispositivo del socio con privilegios totales (root) controlado por un atacante | Puede leer la memoria del proceso (token y datos descifrados) y engañar a la interfaz. Lo que **no** puede es extraer las claves del Keystore. Defenderse de verdad exigiría atestación de integridad del dispositivo (Play Integrity), que no aplicamos |
-| Atacante con un certificado de una CA del sistema para `localhost` | El backend sólo escucha en 127.0.0.1 y la app sólo confía en la CA del grupo para ese nombre; además, el anclaje exige nuestra clave |
+| Atacante con un certificado de una CA del sistema para `localhost` | Ninguna CA pública emite para `localhost`, el backend sólo escucha en 127.0.0.1 y, aun así, el anclaje exige nuestra clave |
 | Ataques físicos al hardware (extracción del TEE, canal lateral) | Fuera del alcance de la asignatura |
 | Compromiso del servidor | El backend es docente (datos en memoria, una instancia). Si cae, cae la validación de pases; se declara en 5 |
 | El propio personal del gimnasio abusando del torno | El torno es de confianza para abrir la puerta; lo que no puede es fabricar entradas firmadas a nombre de un socio |
@@ -78,12 +78,27 @@ En el torno hay una cuarta, `gymit_torno_sesion` (AES-256-GCM, sin condición de
 
 | Situación | Comportamiento |
 |---|---|
-| El móvil no tiene huella ni bloqueo | El Keystore se niega a crear la clave; la app **no guarda nada en claro** y explica cómo activarlo |
-| Se registra una huella nueva | `gymit_sesion` y `gymit_pase` quedan invalidadas: la sesión guardada se descarta y hay que volver a entrar (y el pase pide volver a vincular) |
+| El móvil no tiene huella | Se comprueba **antes** de enviar la contraseña (`BiometricManager`): no se inicia sesión, no se crea ninguna clave y la app explica cómo registrar una huella. Nunca se guarda nada en claro |
+| Se registra una huella nueva | `gymit_sesion` y `gymit_pase` quedan invalidadas (`KeyPermanentlyInvalidatedException`): se descarta la sesión y, con ella, la copia local, el selfie y las tres claves; hay que volver a entrar, lo que vuelve a vincular el móvil. Un fallo pasajero del Keystore no borra nada: se avisa y se reintenta |
+| Falla algo a mitad del inicio de sesión (p. ej. el registro de la clave) | Se revoca en el servidor el token recién emitido y se destruye la clave del pase: no queda nada a medias |
 | Paquete alterado en disco | GCM no lo descifra; se descarta (sesión, fila del historial o selfie) |
 | Cierre de sesión | Se revoca el token en el servidor, se borran el selfie y la copia local, y se **destruyen las tres claves**: cualquier resto cifrado queda irrecuperable |
 
-### 2.4 Comprobado sobre el artefacto publicado (emulador API 37, 07/12/2026)
+### 2.4 Inventario de datos sensibles
+
+El inventario empezado en la P2.2, con la columna de protección completa (P3.1, 6.2): para cada dato, el control aplicado, contra qué adversario protege y qué queda fuera de su alcance.
+
+| Dato | Dónde está | Control aplicado | Protege contra | Queda fuera |
+|---|---|---|---|---|
+| Clave que firma los pases | Keystore (`gymit_pase`) | No exportable; firma sólo con huella en los últimos 120 s; se invalida con una huella nueva | Quien copie el almacenamiento o tenga el móvil bloqueado; quien fabrique un QR para otro socio | Quien coja el móvil en la ventana de 120 s tras la huella |
+| Token de sesión, usuario, nombre y rol | `sesion.xml` cifrado (`gymit_sesion`) | AES-GCM con huella en cada uso | Ladrón con el terminal, copia del almacenamiento, `run-as` | La memoria del proceso con la app abierta; root sobre la app abierta |
+| Contraseña | No se guarda | Sólo viaja por TLS al iniciar sesión | — | Quien la conozca puede vincular otro móvil (5) |
+| Historial de entradas | `gymit.db`, `titulo`/`contenido` cifrados (`gymit_datos`) | AES-GCM por campo; propietario como SHA-256; se borra al cerrar sesión | Copia del almacenamiento, terminal bloqueado, copias de seguridad | La fecha en claro; quien use el móvil desbloqueado con la app abierta |
+| Selfie | `files/selfie/<sha256>.bin` cifrado (`gymit_datos`) | AES-GCM; nombre opaco; se borra al cerrar sesión | Copia del almacenamiento, terminal bloqueado, copias de seguridad | La imagen descifrada en memoria mientras se muestra |
+| Perfil (DNI, correo) | Sólo en el servidor | TLS; el servidor sólo devuelve el del propio usuario; `FLAG_SECURE` en pantalla | Red, otros socios con su token, capturas | Lo que se ve en pantalla (foto con otro móvil) |
+| Token del personal (torno) | `sesion_torno.xml` cifrado (`gymit_torno_sesion`) | AES-GCM sin condición de usuario | Copia del almacenamiento del torno | Quien tenga el torno encendido en la mano |
+
+### 2.5 Comprobado sobre el artefacto publicado (emulador API 37, 07/12/2026)
 
 - `adb shell run-as es.uma.seguridad.gymit` → `package not debuggable`.
 - Con `adb root`, `sesion.xml` contiene sólo `<string name="datos">nonce:cifrado</string>`; las filas de `gymit.db` llevan `titulo` y `contenido` en base64 opaco y el propietario como resumen; en `files/` no hay ningún JPEG.
@@ -94,11 +109,17 @@ En el torno hay una cuarta, `gymit_torno_sesion` (AES-256-GCM, sin condición de
 
 ### 3.1 Política de red
 
-Declarativa, en `res/xml/network_security_config.xml` (idéntica en la app y en el torno). La aplica el sistema a **cualquier** conexión de la app, la hayamos escrito nosotros o una biblioteca.
+Declarativa, en `network_security_config.xml` (igual en la app y en el torno). La aplica el sistema a **cualquier** conexión de la app, la hayamos escrito nosotros o una biblioteca.
 
-- `base-config`: `cleartextTrafficPermitted="false"` y sólo las autoridades del **sistema** (nunca las que instale el usuario). Un proxy con su propia CA no ve nada.
-- `domain-config` para `localhost`: tráfico en claro prohibido, **una única ancla de confianza: la CA del grupo** (`res/raw/ca_gymit.crt`) y un `pin-set` con dos resúmenes SHA-256 de clave pública.
-- El manifiesto ya no declara `usesCleartextTraffic`. No hay `debug-overrides`.
+**Qué se prohíbe y qué se acepta en la variante publicada** (`src/main/res/xml/`):
+
+- `base-config`: `cleartextTrafficPermitted="false"` y sólo las autoridades del **sistema**, nunca las que instale el usuario. Un proxy con su propia CA no ve nada.
+- `domain-config` para `localhost`: tráfico en claro prohibido y un `pin-set` con dos resúmenes SHA-256 de clave pública (3.2).
+- El manifiesto ya no declara `usesCleartextTraffic`.
+
+**Cómo se separan las excepciones de desarrollo.** Hay una sola excepción, la CA del laboratorio del grupo (`ca_gymit.crt`), y vive **sólo en la variante de depuración**: `src/debug/res/xml/network_security_config.xml` es la misma política más un bloque `<debug-overrides>` con esa CA, y el propio certificado está en `src/debug/res/raw/`. Así no llega al artefacto publicado ni siquiera como recurso (`aapt2 dump resources` no muestra ningún `raw/`). Nunca se confía en el almacén de certificados del usuario, ni en depuración.
+
+**La consecuencia, buscada:** el artefacto publicado **no conecta con el backend de prácticas**, porque su certificado lo emite una CA de laboratorio en la que la variante publicada no confía. El funcionamiento se prueba con la variante de depuración y la auditoría se hace sobre la de publicación (P3.3, paso 1). Por eso el paquete incluye los dos APK (`PUESTA_EN_MARCHA.md`).
 
 La app habla con `https://localhost:8443/`. El puerto del ordenador llega al móvil con `adb reverse tcp:8443 tcp:8443`, en el emulador y en un móvil por USB. Elegimos `localhost` y no la IP de la red local porque así la dirección, el `<domain>` y el certificado no cambian cuando el router reparte otra IP (el problema del apartado 3.1 de la P3.3).
 
@@ -115,16 +136,12 @@ El backend sólo sirve por TLS 1.2 o superior. Sin certificado no arranca: no ex
 
 - Anclar la clave y no el certificado permite **renovar el certificado** (otra caducidad, otro nombre) sin publicar otra versión de la app: `generar_certificado.sh` reutiliza la clave.
 - El pin de reserva permite **cambiar de clave** si la actual se compromete, también sin publicar otra versión.
-- El `pin-set` caduca el **31/12/2027**. A partir de ahí sólo queda la validación de la cadena con la CA del grupo: preferimos que una app sin actualizar siga funcionando con menos garantías a que deje de funcionar para siempre. Es una decisión, no un olvido.
+- El `pin-set` caduca el **31/12/2027**. A partir de ahí sólo queda la validación de la cadena: preferimos que una app sin actualizar siga funcionando con menos garantías a que deje de funcionar para siempre. Es una decisión, no un olvido.
 - **No hay `CertificatePinner` de OkHttp.** Un segundo anclaje en código sería otro sitio que mantener y, si quedara a medias, el artefacto llevaría un anclaje muerto que confundiría a quien lo audite. El único anclaje en vigor es el declarativo.
 
-### 3.3 Por qué la CA del grupo va en la variante publicada
+### 3.3 ¿Anclaje en la versión de producción? Decisión razonada
 
-La lista de la P3.3 pide que el artefacto publicado no lleve anclas de laboratorio. Lo hemos **aplicado sólo en parte**, y a propósito: el backend de la asignatura no tiene un certificado de una autoridad pública, así que sin un ancla propia el grupo auditor **no podría ni iniciar sesión** con el APK que le entregamos. La hemos acotado así:
-
-- sólo para el nombre `localhost` (`includeSubdomains="false"`); para cualquier otro dominio, sólo las CA del sistema;
-- combinada con el anclaje de la clave del servidor: un certificado emitido por nuestra CA para otra clave no pasa;
-- la clave privada de la CA (`ca.key`) no se entrega ni está en el repositorio.
+**Sí, aplicamos anclaje en producción, de la clave y con reserva.** El valor de lo que viaja lo justifica: por este canal pasan la contraseña al iniciar sesión, el token (que da acceso al historial y al DNI), la clave pública que vincula el móvil a la cuenta y, en el torno, la decisión de abrir la puerta; quien pudiera interponerse con un certificado emitido por cualquier CA del sistema podría vincular su propio móvil a la cuenta de un socio. El certificado del servidor lo administra el propio grupo, que es quien genera las claves, y se renueva cada 825 días; como anclamos la **clave** y no el certificado, renovarlo no exige tocar la app. El riesgo del anclaje es quedarse sin servicio si la clave se compromete o se pierde y hubiera que publicar una versión de urgencia; lo cubrimos con la **clave de reserva** ya anclada (se rota sin publicar nada) y con la caducidad del `pin-set`. Y nuestros usuarios se actualizan con relativa rapidez: es la app que abren cada vez que van al gimnasio, de modo que una versión nueva se difunde en días, no en meses.
 
 ### 3.4 Procedimiento de rotación
 
@@ -132,12 +149,23 @@ Todo con el backend parado y desde `backend/`:
 
 1. **Renovar el certificado** (caduca, o hace falta otro nombre o IP): `./generar_certificado.sh` o `EXTRA=<ip> ./generar_certificado.sh`. Reutiliza `servidor.key`: los pines no cambian y la app no se toca.
 2. **Cambiar de clave** (la actual está comprometida): `ROTAR=1 ./generar_certificado.sh`. La reserva pasa a ser la clave del servidor y se genera una reserva nueva. Las apps ya instaladas siguen funcionando, porque ya llevaban ese pin. Después hay que publicar una versión con los dos pines nuevos que imprime el guion (el nuevo ACTUAL es el antiguo RESERVA).
-3. **Cambiar de CA**: exige publicar una versión con la nueva `ca_gymit.crt`. No hay atajo, y por eso `ca.key` se custodia como la clave de firma (4.1).
+3. **Cambiar de CA del laboratorio**: sólo afecta a la variante de depuración (`src/debug/res/raw/ca_gymit.crt`). En producción, con un certificado de una CA pública, cambiar de autoridad no afecta al anclaje, porque se ancla la clave del servidor.
 
 ### 3.5 Comprobado
 
-- Inicio de sesión del artefacto publicado contra el backend en modo TLS: correcto.
+- **Variante de depuración** contra el backend en TLS: inicio de sesión, vinculación del móvil, historial y validación de pases en el torno, correctos. La validación de punta a punta del torno está automatizada en `torno/src/androidTest/.../ValidacionPaseTest.kt` (pase bueno concedido; repetido, firmado por otra clave, caducado y QR ajeno, denegados).
+- **Variante publicada**: el `network_security_config` del artefacto no tiene `debug-overrides` ni anclas propias y el APK no contiene ningún recurso `raw/`. El inicio de sesión contra el backend de prácticas falla con un error de conexión genérico, que es lo esperado.
 - `curl https://localhost:8443/...` sin `--cacert` falla (certificado no confiable); `curl http://localhost:8443` no recibe respuesta: no hay HTTP.
+
+### 3.6 Lo que el canal no protege
+
+| Qué | Por qué TLS no lo cubre |
+|---|---|
+| El contenido de las respuestas, una vez en el móvil | TLS protege el tránsito; lo que llega queda en la memoria del proceso (y lo que se guarda, cifrado: apartado 2) |
+| Los metadatos de la conexión | Quien observa la red ve que hay tráfico con el servidor, cuándo y cuánto (tamaños, horarios), aunque no el contenido |
+| La autorización en el servidor | Un canal perfecto no impide que un socio con su propio token pida datos ajenos. En el backend común eso era posible (IDOR de `/api/elementos/{id}`); lo hemos corregido en el servidor (5, punto 9), no en el canal |
+| Un dispositivo comprometido | Con root se puede instrumentar la app y leer los datos antes de cifrarlos o después de descifrarlos |
+| El servidor de prácticas | Datos en memoria y una sola instancia (5, punto 8) |
 
 ---
 
@@ -155,14 +183,14 @@ Todo con el backend parado y desde `backend/`:
 
 ### 4.2 Manifiesto del artefacto: lo que escribimos y lo que no
 
-**App del socio.** Escribimos 2 permisos; el artefacto declara 6.
+**App del socio.** Escribimos 2 permisos; el artefacto declara 5 (las dependencias añadían 4 y retiramos 1).
 
 | Permiso | De dónde viene | Justificación |
 |---|---|---|
 | `INTERNET` | Nuestro | Hablar con el backend |
 | `CAMERA` | Nuestro | El selfie en directo del alta (CameraX); se pide sólo al pulsar «Hacerme el selfie», y sin él el resto funciona |
 | `USE_BIOMETRIC` | `androidx.biometric:1.1.0` | Abrir la sesión y desbloquear el pase con la huella |
-| `USE_FINGERPRINT` | `androidx.biometric:1.1.0` | Predecesor obsoleto que la biblioteca usa en Android ≤ 9; con `minSdk` 30 no se usa, pero retirarlo no aporta nada y se deja |
+| ~~`USE_FINGERPRINT`~~ | `androidx.biometric:1.1.0` | **Retirado** con `tools:node="remove"`: es el predecesor obsoleto que la biblioteca sólo usa en Android ≤ 9, y con `minSdk` 30 no se usaría nunca. Pedir un permiso no es usarlo |
 | `ACCESS_NETWORK_STATE` | `androidx.media3:media3-common:1.9.0`, que arrastra CameraX | No lo usamos; es un permiso normal sin datos personales. Se deja y se declara aquí |
 | `es.uma.seguridad.gymit.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | `androidx.core:1.19.1` | Lo genera AndroidX para proteger receptores registrados en ejecución. Es un permiso con nuestro nombre de paquete que nadie del grupo escribió |
 
@@ -174,9 +202,9 @@ Componentes: escribimos 1; el artefacto tiene 5 y **2 exportados**.
 | `androidx.profileinstaller.ProfileInstallReceiver` | Sí | Protegido por `android.permission.DUMP`, que sólo tiene el sistema |
 | `androidx.startup.InitializationProvider` | No | Inicialización de AndroidX (emoji2, lifecycle) |
 | `androidx.camera.core.impl.MetadataHolderService` | No | Configuración de CameraX |
-| servicio de AndroidX | No | Interno |
+| `androidx.room.MultiInstanceInvalidationService` | No | Interno de Room |
 
-Banderas: `android:debuggable` no aparece; `allowBackup=false`; `networkSecurityConfig`, `dataExtractionRules` y `fullBackupContent` apuntan a `xml/network_security_config`, `xml/data_extraction_rules` y `xml/backup_rules` (comprobado resolviendo los identificadores con `aapt2 dump resources`). Las `PreviewActivity` y `ComponentActivity` de las herramientas de Compose **no** llegan a publicación (son `debugImplementation`).
+Banderas: `android:debuggable` no aparece; `allowBackup=false`; `networkSecurityConfig`, `dataExtractionRules` y `fullBackupContent` apuntan a `xml/network_security_config`, `xml/data_extraction_rules` y `xml/backup_rules` (comprobado resolviendo los identificadores con `aapt2 dump resources`, que además no muestra ningún recurso `raw/`: la CA del laboratorio no viaja en el artefacto). Las `PreviewActivity` y `ComponentActivity` de las herramientas de Compose **no** llegan a publicación (son `debugImplementation`).
 
 **App del torno.** 2 permisos propios (`INTERNET`, `CAMERA`, imprescindible para leer el QR) más `ACCESS_NETWORK_STATE` y el `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`; exportados, su `MainActivity` (lanzador, sin enlaces) y el `ProfileInstallReceiver`. `allowBackup=false`, misma configuración de red.
 
@@ -196,7 +224,7 @@ No hay componentes que reenvíen Intents ni `PendingIntent` propios. El único I
 | Fuga | Estado | Cómo se comprobó |
 |---|---|---|
 | **Pantalla** (recientes y capturas) | Cerrada donde hay datos | `FLAG_SECURE` ya no se pone en toda la ventana: lo pone `VentanaSegura()` en el pase, el historial, el detalle, el perfil y el alta, y lo quita al salir. La pantalla de acceso y la de la huella quedan capturables. Con el detalle abierto, `KEYCODE_HOME` y `KEYCODE_APP_SWITCH`: la miniatura sale en blanco. No protege de una foto hecha con otro móvil ni de un servicio de accesibilidad |
-| **Registros** | Cerrada | Todo pasa por `Registro`, que sólo escribe si `BuildConfig.DEBUG`; el interceptor de OkHttp sólo existe en depuración y en `BASIC`. Sobre el artefacto publicado, `adb logcat` con filtro `okhttp`, `Repositorio` o `SesionLocal` durante el inicio de sesión y la carga del historial: **cero líneas**. `RespuestaLogin` y `PeticionLogin` sobrescriben `toString()` para que el token y la contraseña no salgan aunque alguien registre el objeto. La única excepción deliberada es la etiqueta `RESILIENCIA` (4.6) |
+| **Registros** | Cerrada | Todo pasa por `Registro`: `d` y `w` sólo escriben si `BuildConfig.DEBUG`; `error` escribe siempre, pero **sólo el tipo** de la excepción (p. ej. `E Repositorio: IOException`), nunca su mensaje, que puede llevar host, certificado o cuerpo. El interceptor de OkHttp sólo existe en depuración y en `BASIC`. Sobre el artefacto publicado, `adb logcat` con filtro `okhttp`, `Repositorio` o `SesionLocal` durante el inicio de sesión y la carga del historial: **cero líneas**. `RespuestaLogin` y `PeticionLogin` sobrescriben `toString()` para que el token y la contraseña no salgan aunque alguien registre el objeto. Las excepciones deliberadas son la etiqueta `RESILIENCIA` (4.6) y el tipo de una excepción inesperada |
 | **Copias de seguridad** | Cerrada en los dos canales | `allowBackup="false"` cierra la copia en la nube; la **transferencia entre terminales** la cierra la sección `<device-transfer>` de `data_extraction_rules.xml` (Android 12+), que excluye `sharedpref`, `database`, `file`, `root` y `external`; `backup_rules.xml` hace lo mismo para Android 11. Declarado y verificado en el manifiesto del artefacto; **no verificado mediante una restauración real**. Además, aunque algo viajara, iría cifrado con claves que no salen del móvil |
 | **Portapapeles** | No aplica | La app **no escribe** en el portapapeles: `grep -rnE "Clipboard\|setPrimaryClip\|SelectionContainer\|Composable"` devuelve decenas de `Composable` (control positivo) y ninguna de las otras. Como no hay `SelectionContainer`, el usuario tampoco puede seleccionar y copiar textos de la app |
 | **Notificaciones** | No aplica | Ni la app ni el torno emiten notificaciones (no hay `NotificationManager` ni `NotificationCompat` en el código) |
@@ -207,16 +235,16 @@ R8 activo sobre **toda** la aplicación (`optimization { enable = true }`, sin `
 
 | Medida | Sin reducir | Reducido |
 |---|---|---|
-| Tamaño del APK | 57,9 MB (57 855 555 B) | 4,9 MB (4 924 609 B) |
-| Clases tras decompilar con jadx | 22 842 | 4 321 |
+| Tamaño del APK | 57,9 MB (57 871 183 B) | 4,9 MB (4 923 817 B) |
+| Clases tras decompilar con jadx | 22 845 | 4 328 |
 | Reglas aplicadas (`configuration.txt`) | — | 182 directivas, de las que 4 son nuestras |
 
 **Lo que la ofuscación no oculta** (medido decompilando el APK reducido):
 
 - `es.uma.seguridad.gymit.MainActivity` conserva su nombre (`mapping.txt`: se mapea sobre sí misma), porque el sistema la instancia por nombre desde el manifiesto. Además, R8 ha **integrado la medida de resiliencia dentro de `MainActivity`**: la comprobación está en la única clase con nombre legible. Ofuscar encarece entender el código, no encontrar la puerta.
 - Las cadenas siguen enteras: `https://localhost:8443/`, `gymit://entrada/{id}`, las rutas de la API (`api/dispositivo`...), los alias del Keystore (`gymit_sesion`, `gymit_pase`), los textos de la interfaz, la etiqueta `RESILIENCIA` y el resumen esperado del certificado.
-- Los nombres de los campos del JSON siguen legibles dentro de los serializadores generados, aunque las clases del modelo estén renombradas (`RespuestaLogin` → `cl2`).
-- `seeds.txt` lista 1 869 líneas de clases y miembros conservados.
+- Los nombres de los campos del JSON siguen legibles dentro de los serializadores generados, aunque las clases del modelo estén renombradas (`RespuestaLogin` → `hl2`).
+- `seeds.txt` lista 1 875 líneas de clases y miembros conservados.
 
 `mapping.txt` no sale del ordenador de quien construye y no se entrega.
 
@@ -247,19 +275,19 @@ Las dependencias propias del Bloque III son `androidx.biometric:biometric:1.1.0`
 |---|---|---|
 | El artefacto se firma con la clave del grupo, no con la de depuración | Cumplido | `apksigner`: CN=Gymit grupo K, SHA-256 `f7e67c95…6106e6` (4.1) |
 | El artefacto publicado no declara `android:debuggable` | Cumplido | No aparece en `aapt2 dump xmltree`; `run-as` responde «package not debuggable» |
-| El artefacto publicado no lleva anclas de confianza de laboratorio | **Parcial** | Lleva una sola ancla propia (CA del grupo), acotada a `localhost` y combinada con anclaje de la clave; `base-config` sólo confía en las CA del sistema. Sin ella el grupo auditor no podría entrar (3.3) |
+| El artefacto publicado no lleva anclas de confianza de laboratorio | Cumplido | La CA del laboratorio sólo está en `src/debug/` (`debug-overrides`); el artefacto no tiene `debug-overrides` ni recursos `raw/`. Por eso no conecta con el backend de prácticas: el funcionamiento se prueba con la variante de depuración (3.1) |
 | Ningún componente innecesario está exportado | Cumplido | 2 exportados: `MainActivity` (lanzador y enlace) y `ProfileInstallReceiver` (protegido por `DUMP`) (4.2) |
-| Cada permiso tiene justificación en una frase | Cumplido | Tabla de 4.2, incluidos los 4 que añaden dependencias |
+| Cada permiso tiene justificación en una frase | Cumplido | Tabla de 4.2, incluidos los que añaden las dependencias; `USE_FINGERPRINT` se retiró por no usarse |
 | El manifiesto fusionado del artefacto se ha revisado entero | Cumplido | `aapt2 dump xmltree` y `manifest-merger-release-report.txt`, con el origen de cada elemento ajeno (4.2) |
 | Las entradas por Intent y enlace profundo se validan y se han probado con datos anómalos | Cumplido | Seis entradas, dos rondas, ningún cierre inesperado; rango en el cliente y propiedad en el servidor (4.3) |
 | Ningún componente reenvía Intents sin comprobar destino | No aplica | No hay componentes que reenvíen Intents; el único que se lanza es explícito, a los ajustes de la propia app (4.3) |
 | Los testigos de acción son inmutables y con destino explícito | No aplica | La app no crea `PendingIntent` (no hay notificaciones, alarmas ni widgets) |
 | Las copias de seguridad están controladas, en las dos versiones de las reglas | Cumplido | `allowBackup=false` + `cloud-backup` y `device-transfer` en `data_extraction_rules.xml` + `backup_rules.xml`. Verificado en el manifiesto del artefacto, no con una restauración real (4.4) |
-| No hay registros con información sensible en la versión publicada | Cumplido | Cero líneas de `okhttp`/`Repositorio`/`SesionLocal` en publicación; sólo queda `RESILIENCIA`, a propósito (4.4, 4.6) |
+| No hay registros con información sensible en la versión publicada | Cumplido | Cero líneas de `okhttp`/`Repositorio`/`SesionLocal` en publicación durante el uso normal; sólo quedan `RESILIENCIA` y, ante un fallo inesperado, el tipo de la excepción, sin mensaje (4.4, 4.6) |
 | Las pantallas sensibles no aparecen en la vista de recientes | Cumplido | `VentanaSegura()` en pase, historial, detalle, perfil y alta; miniatura en blanco (4.4) |
 | El portapapeles y las notificaciones se han revisado, aunque sea para declarar que no aplican | Cumplido (no aplican) | Búsqueda con control positivo; ni portapapeles ni `SelectionContainer` ni notificaciones (4.4) |
 | Las dependencias tienen versión fija y están inventariadas | Cumplido | Catálogo de versiones sin versiones abiertas; inventario en 4.7 |
-| La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | 57,9 MB → 4,9 MB; 22 842 → 4 321 clases; 4 reglas con su motivo en `reglas.keep` (4.5) |
+| La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | 57,9 MB → 4,9 MB; 22 845 → 4 328 clases; 4 reglas con su motivo en `reglas.keep` (4.5) |
 | La medida de resiliencia está documentada con su límite y con el tiempo medido | Cumplido | Comprobación de firma; eludida en 18 s de proceso mecánico; estimación de 10–20 min (4.6) |
 
 ---
@@ -279,7 +307,7 @@ Lo que decidimos no proteger, o proteger sólo en parte, y por qué. Un hallazgo
 9. **Autorización en el servidor: corregida, no auditada.** Cerramos el IDOR de `/api/elementos/{id}`, exigimos el rol en las rutas del personal, quitamos la escritura de `/api/elementos`, igualamos las respuestas del inicio de sesión y añadimos bloqueo tras 5 fallos y tokens aleatorios que caducan y se revocan. **Quién puede escribir qué:** sólo el socio puede registrar *su* clave (`/api/dispositivo` exige rol socio y escribe en su propia entrada); sólo el personal puede validar pases (`/api/pases/validar`), y la entrada que se apunta va al historial del socio *cuya firma se ha verificado*, no al que diga el torno. No hemos pasado una auditoría externa sobre el servidor.
 10. **Lo que la ofuscación no oculta**: la superficie (manifiesto), las cadenas (dirección, rutas, alias, etiqueta y resumen de la medida de resiliencia) y la estructura del modelo de datos (4.5).
 11. **La medida de resiliencia se elude** en minutos (4.6) y anuncia su existencia en el registro.
-12. **La CA del grupo viaja en el artefacto** para `localhost` (3.3), y el `pin-set` caduca el 31/12/2027.
-13. **`USE_FINGERPRINT` y `ACCESS_NETWORK_STATE`** vienen de dependencias y se dejan (4.2).
+12. **El artefacto publicado no conecta con el backend de prácticas** (3.1): sin un certificado de una CA pública no hay otra forma de no llevar anclas de laboratorio. El grupo auditor prueba el funcionamiento con la variante de depuración, que sí las lleva y además es depurable. Y el `pin-set` caduca el 31/12/2027.
+13. **`ACCESS_NETWORK_STATE`** viene de una dependencia que no elegimos (`media3-common`, por CameraX) y se deja (4.2).
 14. **Fugas que no aplican**: portapapeles y notificaciones (4.4).
 15. **No se usa Supabase**, contra lo previsto en el Bloque II. El grupo auditor tiene que desplegar *exactamente* nuestro backend; con un proyecto alojado en Supabase habríamos tenido que compartir credenciales de un servicio externo. Ampliamos el backend de la asignatura con lo que hacía falta (validación del pase, roles, IDOR).
