@@ -5,6 +5,7 @@ import es.uma.seguridad.gymit.BuildConfig
 import es.uma.seguridad.gymit.Resiliencia
 import es.uma.seguridad.gymit.modelo.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
@@ -36,6 +37,13 @@ class Repositorio(
     /** ¿Tiene el móvil una huella fuerte registrada? Sin ella no se pueden crear las claves. */
     private val huellaDisponible: () -> Boolean = { true }
 ) {
+
+    /**
+     * Limpieza en curso tras descartar una sesión irrecuperable. Un inicio de
+     * sesión espera a que termine: si no, podría borrar las claves recién creadas.
+     */
+    @Volatile
+    var limpiezaPendiente: Job? = null
 
     /** En qué punto está la sesión (bloqueada, abierta...). El modelo de vista lo observa. */
     val estadoSesion get() = sesion.estado
@@ -78,6 +86,7 @@ class Repositorio(
      */
     suspend fun iniciarSesion(usuario: String, clave: String): EstadoUi<RespuestaLogin> =
         withContext(Dispatchers.IO) {
+            limpiezaPendiente?.join()
             /*
              * Sin huella registrada el Keystore no puede crear ni la clave de la
              * sesión ni la del pase. Se comprueba ANTES de enviar la contraseña,

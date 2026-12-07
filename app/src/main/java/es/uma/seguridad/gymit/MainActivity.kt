@@ -1,5 +1,6 @@
 package es.uma.seguridad.gymit
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,7 +21,8 @@ import es.uma.seguridad.gymit.ui.theme.GymitTheme
  *   fragmentos para sobrevivir a que el sistema recree la actividad.
  * - La sesión y el repositorio son UNA instancia por proceso (Dependencias),
  *   compartida por la puerta biométrica y el modelo de vista, también cuando
- *   la actividad se recrea.
+ *   la actividad se recrea por un cambio de configuración. Cada arranque nuevo
+ *   vuelve a bloquear la sesión, así que siempre se pide la huella.
  * - Toda la navegación va dentro de la puerta: con la sesión bloqueada no se
  *   compone ninguna pantalla.
  * - FLAG_SECURE ya no se pone aquí para toda la ventana: lo pone cada pantalla
@@ -37,6 +39,25 @@ class MainActivity : FragmentActivity() {
 
         Dependencias.iniciar(this)
         val repositorio = Dependencias.repositorio
+        /*
+         * La sesión vive en Dependencias para sobrevivir a los cambios de
+         * configuración, pero cada arranque nuevo de la app tiene que pasar por la
+         * huella: si no, un enlace profundo lanzado por otra app, o volver a abrir
+         * Gymit tras salir con «atrás», entrarían con la sesión que quedó abierta en
+         * memoria. savedInstanceState sólo es null en un arranque nuevo.
+         */
+        if (savedInstanceState == null) Dependencias.sesion.bloquear()
+
+        /*
+         * Un enlace profundo que llega con FLAG_ACTIVITY_NEW_TASK (el caso normal
+         * cuando lo lanza otra app) hace que Navigation relance la tarea entera con
+         * una actividad nueva para construir la pila. Esa actividad nueva volvería
+         * a bloquear la sesión y el socio tendría que poner el dedo dos veces.
+         * Con CLEAR_TASK, Navigation construye la pila en esta misma actividad.
+         */
+        if (intent?.action == Intent.ACTION_VIEW && intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
 
         setContent {
             GymitTheme {

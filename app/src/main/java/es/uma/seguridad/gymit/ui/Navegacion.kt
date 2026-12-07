@@ -89,6 +89,20 @@ fun Navegacion(vistaModelo: VistaModelo) {
 
     val rutaActual = navController.currentBackStackEntryAsState().value?.destination?.route
 
+    /*
+     * Si la sesión se cierra por fuera de la navegación (cancelar en la puerta de
+     * la huella, sesión irrecuperable), se vuelve al acceso. Sólo en la transición
+     * de «había socio» a «no lo hay»: sin sesión desde el principio (por ejemplo,
+     * el enlace profundo sin haber entrado) se queda donde está.
+     */
+    var habiaSocio by remember { mutableStateOf(socio != null) }
+    LaunchedEffect(socio) {
+        if (socio == null && habiaSocio) {
+            navController.navigate(Rutas.LOGIN) { popUpTo(0) { inclusive = true } }
+        }
+        habiaSocio = socio != null
+    }
+
     // QR del pase a pantalla completa: mientras se ve, sobra la barra de pestañas
     var qrAmpliado by rememberSaveable { mutableStateOf(false) }
 
@@ -149,13 +163,6 @@ fun Navegacion(vistaModelo: VistaModelo) {
 
             composable(Rutas.PASE) {
                 VentanaSegura()
-                LaunchedEffect(Unit) {
-                    if (vistaModelo.consumirAltaPendiente()) {
-                        navController.navigate(Rutas.alta(primera = true)) {
-                            popUpTo(Rutas.PASE) { inclusive = true }
-                        }
-                    }
-                }
                 val pase by vistaModelo.pase.collectAsState()
                 val selfieComprobado by vistaModelo.selfieComprobado.collectAsState()
                 var avisoDesbloqueo by remember { mutableStateOf<String?>(null) }

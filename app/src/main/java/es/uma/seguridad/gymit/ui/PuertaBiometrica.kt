@@ -1,6 +1,6 @@
 package es.uma.seguridad.gymit.ui
 
-import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -8,6 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -22,14 +23,22 @@ import es.uma.seguridad.gymit.ui.theme.GymitTema
    Envuelve a toda la app: mientras la sesión guardada esté bloqueada, la
    navegación no se compone. No es que la tape: no existe.
 
+   Justo después de iniciar sesión (PENDIENTE_DE_GUARDAR) es distinto: la
+   puerta se pinta como una capa opaca ENCIMA de la navegación, que sigue
+   compuesta debajo (sin semántica de accesibilidad ni toques). Así la
+   navegación no se pierde y el acceso puede llevar al alta o al pase mientras
+   el socio pone el dedo. En ese momento no hay nada guardado que proteger: los
+   datos de la sesión están en memoria porque se acaban de recibir del servidor.
+
    Lo que protege los datos no es este composable. Si alguien parchea esta
    pantalla y la salta, no consigue nada: al otro lado no hay datos
    descifrados, porque descifrar exige un cifrador que sólo entrega el sistema
    tras una huella buena (Biometria.kt).
 
    P3.3 paso 4: el enlace profundo gymit://entrada/{id} pasa también por aquí.
-   Cada invocación desde fuera relanza la actividad y vuelve a evaluar la
-   sesión, así que ninguna llamada externa llega a los datos sin la huella.
+   Cada invocación desde fuera es un arranque nuevo de la actividad, que vuelve
+   a bloquear la sesión (MainActivity), así que ninguna llamada externa llega a
+   los datos sin la huella.
    ========================================================================== */
 
 @Composable
@@ -40,75 +49,100 @@ fun PuertaBiometrica(
     contenido: @Composable () -> Unit
 ) {
     val estado by sesion.estado.collectAsState()
+    val avisoDescarte by sesion.avisoDescarte.collectAsState()
     var aviso by remember(estado) { mutableStateOf<String?>(null) }
 
-    when (estado) {
-        SesionLocal.Estado.SIN_SESION, SesionLocal.Estado.ABIERTA -> contenido()
-
-        SesionLocal.Estado.PENDIENTE_DE_GUARDAR -> PantallaDePuerta(
-            titulo = "Protege tu sesión",
-            explicacion = "Pon el dedo para guardar tu sesión cifrada en este móvil. " +
-                "A partir de ahora, Gymit te la pedirá cada vez que la abras.",
-            textoBoton = "Poner el dedo",
-            aviso = aviso,
-            onCancelar = onCancelar,
-            onPulsar = {
-                /*
-                 * P3.1 paso 5, caso 2: sin huella registrada el Keystore se niega
-                 * a CREAR la clave. Decisión: no guardar nada en claro y
-                 * explicarlo, en lugar de cerrarse o seguir sin cifrar.
-                 */
-                val cifrador = try {
-                    sesion.cifradorParaGuardar()
-                } catch (e: Exception) {
-                    Registro.w("PuertaBiometrica", "No se puede crear la clave: ${e.javaClass.simpleName}")
-                    aviso = "Este móvil no tiene huella ni bloqueo de pantalla. Actívalos en Ajustes para usar Gymit."
-                    null
-                }
-                if (cifrador != null) {
-                    pedirHuellaConCifrador(
-                        actividad, "Proteger tu sesión", "Tu sesión se guardará cifrada", cifrador,
-                        onCorrecta = { autorizado ->
-                            if (!sesion.completarGuardado(autorizado)) {
-                                aviso = "No se ha podido guardar la sesión. Vuelve a intentarlo."
-                            }
-                        },
-                        onFallo = { aviso = it }
-                    )
-                }
+    Box(Modifier.fillMaxSize()) {
+        // Siempre en la misma posición del árbol: pasar de PENDIENTE a ABIERTA no recrea la navegación
+        if (estado != SesionLocal.Estado.BLOQUEADA) {
+            val tapada = estado == SesionLocal.Estado.PENDIENTE_DE_GUARDAR
+            Box(Modifier.fillMaxSize().then(if (tapada) Modifier.clearAndSetSemantics { } else Modifier)) {
+                contenido()
             }
-        )
+        }
 
-        SesionLocal.Estado.BLOQUEADA -> PantallaDePuerta(
-            titulo = "Abre Gymit",
-            explicacion = "Tu sesión está guardada y cifrada en este móvil. Pon el dedo para abrirla.",
-            textoBoton = "Poner el dedo",
-            aviso = aviso,
-            onCancelar = null,
-            onPulsar = {
-                /*
-                 * Si se registró una huella nueva, la clave está invalidada y falla
-                 * aquí mismo: sólo en ese caso se descarta la sesión. Un fallo
-                 * pasajero del Keystore no borra nada; se avisa y se puede reintentar.
-                 */
-                val cifrador = try {
-                    sesion.cifradorParaAbrir()
-                } catch (e: KeyPermanentlyInvalidatedException) {
-                    sesion.descartarSesionIrrecuperable()
-                    null
-                } catch (e: Exception) {
-                    Registro.w("PuertaBiometrica", "No se puede abrir: ${e.javaClass.simpleName}")
-                    aviso = "No se ha podido abrir la sesión. Inténtalo de nuevo."
-                    null
-                }
-                if (cifrador != null) {
-                    pedirHuellaConCifrador(
-                        actividad, "Abrir Gymit", "Usa tu huella para entrar", cifrador,
-                        onCorrecta = { autorizado -> sesion.completarApertura(autorizado) },
-                        onFallo = { aviso = it }
-                    )
-                }
+        when (estado) {
+            SesionLocal.Estado.SIN_SESION, SesionLocal.Estado.ABIERTA -> Unit
+
+            SesionLocal.Estado.PENDIENTE_DE_GUARDAR -> {
+                // «Atrás» en esta pantalla es cancelar: no se navega por debajo de la puerta
+                BackHandler(onBack = onCancelar)
+                PantallaDePuerta(
+                    titulo = "Protege tu sesión",
+                    explicacion = "Pon el dedo para guardar tu sesión cifrada en este móvil. " +
+                        "A partir de ahora, Gymit te la pedirá cada vez que la abras.",
+                    textoBoton = "Poner el dedo",
+                    aviso = aviso,
+                    onCancelar = onCancelar,
+                    onPulsar = {
+                        /*
+                         * P3.1 paso 5, caso 2: sin huella el Keystore se niega a CREAR la
+                         * clave (el repositorio ya lo comprueba antes de iniciar sesión).
+                         * Decisión: no guardar nada en claro y explicarlo.
+                         */
+                        val cifrador = try {
+                            sesion.cifradorParaGuardar()
+                        } catch (e: Exception) {
+                            Registro.w("PuertaBiometrica", "No se puede crear la clave: ${e.javaClass.simpleName}")
+                            aviso = "Este móvil no tiene huella ni bloqueo de pantalla. Actívalos en Ajustes para usar Gymit."
+                            null
+                        }
+                        if (cifrador != null) {
+                            pedirHuellaConCifrador(
+                                actividad, "Proteger tu sesión", "Tu sesión se guardará cifrada", cifrador,
+                                onCorrecta = { autorizado ->
+                                    if (!sesion.completarGuardado(autorizado)) {
+                                        aviso = "No se ha podido guardar la sesión. Vuelve a intentarlo."
+                                    }
+                                },
+                                onFallo = { aviso = it }
+                            )
+                        }
+                    }
+                )
             }
+
+            SesionLocal.Estado.BLOQUEADA -> PantallaDePuerta(
+                titulo = "Abre Gymit",
+                explicacion = "Tu sesión está guardada y cifrada en este móvil. Pon el dedo para abrirla.",
+                textoBoton = "Poner el dedo",
+                aviso = aviso,
+                onCancelar = null,
+                onPulsar = {
+                    /*
+                     * Si se registró una huella nueva, la clave está invalidada y falla
+                     * aquí mismo: sólo en ese caso se descarta la sesión. Un fallo
+                     * pasajero del Keystore no borra nada; se avisa y se puede reintentar.
+                     */
+                    val cifrador = try {
+                        sesion.cifradorParaAbrir()
+                    } catch (e: KeyPermanentlyInvalidatedException) {
+                        sesion.descartarSesionIrrecuperable()
+                        null
+                    } catch (e: Exception) {
+                        Registro.w("PuertaBiometrica", "No se puede abrir: ${e.javaClass.simpleName}")
+                        aviso = "No se ha podido abrir la sesión. Inténtalo de nuevo."
+                        null
+                    }
+                    if (cifrador != null) {
+                        pedirHuellaConCifrador(
+                            actividad, "Abrir Gymit", "Usa tu huella para entrar", cifrador,
+                            onCorrecta = { autorizado -> sesion.completarApertura(autorizado) },
+                            onFallo = { aviso = it }
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    // Si la sesión se ha perdido por una huella nueva o datos dañados, se explica en el acceso
+    if (estado == SesionLocal.Estado.SIN_SESION && avisoDescarte != null) {
+        AlertDialog(
+            onDismissRequest = sesion::olvidarAvisoDescarte,
+            title = { Text("Vuelve a iniciar sesión") },
+            text = { Text(avisoDescarte ?: "") },
+            confirmButton = { TextButton(onClick = sesion::olvidarAvisoDescarte) { Text("Entendido") } }
         )
     }
 }
@@ -123,10 +157,11 @@ private fun PantallaDePuerta(
     onPulsar: () -> Unit
 ) {
     val colores = GymitTema.colores
+    // Surface de Material 3: opaca y sin dejar pasar toques a lo que haya debajo
+    Surface(modifier = Modifier.fillMaxSize(), color = colores.marca) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colores.marca)
             .systemBarsPadding()
             .padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -150,5 +185,6 @@ private fun PantallaDePuerta(
             Spacer(Modifier.height(16.dp))
             Text(aviso, color = colores.avisoSobreMarca, textAlign = TextAlign.Center)
         }
+    }
     }
 }

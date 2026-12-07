@@ -138,24 +138,9 @@ class VistaModelo(private val repositorio: Repositorio) : ViewModel() {
             if (resultado is EstadoUi.Exito) {
                 _socio.value = repositorio.socio()
                 _selfie.value = repositorio.obtenerSelfie()
-                acabaDeEntrar = true
             }
             _estadoLogin.value = resultado
         }
-    }
-
-    /**
-     * Tras iniciar sesión la puerta de la huella sustituye a la navegación, que
-     * al volver arranca en el pase: el acceso ya no puede llevar al alta. Por
-     * eso el pase pregunta, una sola vez tras cada inicio de sesión, si toca
-     * enseñar el alta con el selfie.
-     */
-    private var acabaDeEntrar = false
-
-    suspend fun consumirAltaPendiente(): Boolean {
-        if (!acabaDeEntrar) return false
-        acabaDeEntrar = false
-        return !tieneSelfie()
     }
 
     fun cargarDetalle(id: Int) {

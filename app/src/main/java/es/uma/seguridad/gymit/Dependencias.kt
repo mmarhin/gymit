@@ -43,7 +43,9 @@ object Dependencias {
         )
         // Si la sesión guardada resulta irrecuperable (huella nueva, datos alterados),
         // no basta con borrar la sesión: se limpia todo lo local del socio
-        sesion.alDescartar = { segundoPlano.launch { repositorio.borrarDatosLocales() } }
+        sesion.alDescartar = {
+            repositorio.limpiezaPendiente = segundoPlano.launch { repositorio.borrarDatosLocales() }
+        }
         sesionCreada = sesion
         repositorioCreado = repositorio
     }

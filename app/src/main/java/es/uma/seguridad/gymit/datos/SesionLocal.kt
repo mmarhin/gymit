@@ -60,6 +60,14 @@ class SesionLocal(contexto: Context) {
      */
     var alDescartar: (() -> Unit)? = null
 
+    /** Por qué se ha perdido la sesión, para explicárselo al socio en la pantalla de acceso. */
+    private val _avisoDescarte = MutableStateFlow<String?>(null)
+    val avisoDescarte: StateFlow<String?> = _avisoDescarte.asStateFlow()
+
+    fun olvidarAvisoDescarte() {
+        _avisoDescarte.value = null
+    }
+
     /* ----------------------------------------------------------------------
        LO QUE VE EL RESTO DE LA APLICACIÓN
        ---------------------------------------------------------------------- */
@@ -73,6 +81,23 @@ class SesionLocal(contexto: Context) {
     fun guardarSesion(token: String, usuario: String, nombre: String, rol: String) {
         enMemoria = Datos(token, usuario, nombre, rol)
         _estado.value = Estado.PENDIENTE_DE_GUARDAR
+    }
+
+    /**
+     * Vuelve a cerrar con la huella una sesión ya guardada: se olvida lo que hay
+     * en memoria y la puerta biométrica vuelve a pedir el dedo. Se llama cada
+     * vez que la app arranca de nuevo (lanzador, enlace profundo desde otra app),
+     * pero no en un cambio de configuración (giro, modo oscuro), que recrea la
+     * actividad sin que el socio haya salido.
+     *
+     * Una sesión PENDIENTE_DE_GUARDAR no se toca: todavía no hay nada cifrado en
+     * disco que reabrir, sólo falta que el socio ponga el dedo.
+     */
+    fun bloquear() {
+        if (_estado.value == Estado.ABIERTA && preferencias.contains(CLAVE_DATOS)) {
+            enMemoria = null
+            _estado.value = Estado.BLOQUEADA
+        }
     }
 
     fun obtenerToken(): String? = enMemoria?.token
@@ -157,6 +182,9 @@ class SesionLocal(contexto: Context) {
     fun descartarSesionIrrecuperable() {
         cerrarSesion()
         alDescartar?.invoke()
+        _avisoDescarte.value = "Tu sesión guardada ya no se puede abrir: se ha registrado una huella nueva " +
+            "en este móvil o los datos guardados estaban dañados. Por seguridad se han borrado la sesión, " +
+            "el historial guardado, el selfie y tu pase. Vuelve a entrar para vincular el móvil."
     }
 
     companion object {
