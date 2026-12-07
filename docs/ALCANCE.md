@@ -1,5 +1,7 @@
 # Gymit · Documento de alcance del proyecto (cierre del Bloque II)
 
+> **Documento histórico del Bloque II.** Describe la app deliberadamente insegura de la etiqueta `bloque-2` y lo que entonces se *preveía* para el Bloque III. Lo que se ha hecho de verdad, y lo que cambió respecto a este plan (por ejemplo, no se usa Supabase ni Key Attestation), está en [DISENO_SEGURIDAD.md](DISENO_SEGURIDAD.md).
+
 **Grupo K · GymIt** — Alberto Bartolomé Iruela, Mario Marín Hinojosa, Iván Mora Gómez y Alberto Neumann García.
 Seguridad en Entornos Móviles · Grado en Ciberseguridad e IA · ETSII · UMA · curso 2026-27.
 

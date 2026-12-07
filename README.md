@@ -17,15 +17,22 @@
 
 ## Descripción de la aplicación
 
-Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el torno un código QR firmado que cambia cada 30 segundos y que solo se genera en el móvil vinculado a su cuenta, y el servidor comprueba la firma, la caducidad y que el código no se haya usado antes. La app incluye también el alta del socio con un selfie en directo y el historial de sus entradas. El dato más sensible es la credencial de acceso, la clave privada con la que el móvil firma los QR: quien la obtenga puede entrar en el gimnasio haciéndose pasar por el socio.
+Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el torno un código QR que cambia cada 30 segundos y que está **firmado con una clave del Android Keystore de su móvil**, que sólo firma tras su huella. La app del torno no decide: manda el código al servidor, que comprueba la firma con la clave pública que el móvil registró al iniciar sesión, la caducidad y que el código no se haya usado, y apunta la entrada en el historial del socio. La app incluye también el alta del socio con un selfie en directo y el historial de sus entradas. El dato más sensible es la credencial de acceso, la clave privada con la que el móvil firma los QR: quien la obtenga puede entrar en el gimnasio haciéndose pasar por el socio.
+
+**Estado: cierre del Bloque III** (etiqueta `bloque-3`). Documentación:
+
+- [Documento de diseño de seguridad](docs/DISENO_SEGURIDAD.md): los cinco apartados y la lista de verificación.
+- [Memoria del Bloque III](docs/MEMORIA_BLOQUE3.md): descripción detallada de la app y los documentos de grupo de P3.1, P3.2 y P3.3.
+- [Nota de puesta en marcha](docs/PUESTA_EN_MARCHA.md).
+- [Backend](backend/LEEME.md).
 
 ## Requisitos técnicos mínimos
 
 | Requisito | Cómo lo cumple Gymit | Responsable |
 |---|---|---|
-| Autenticación de usuario | Login con correo y contraseña contra Supabase Auth, y huella (BiometricPrompt) para desbloquear el pase. La cuenta queda vinculada a un único móvil: el que registró su clave pública al darse de alta. | Iván Mora |
-| Almacenamiento local de datos sensibles | La clave privada de firma vive en el Android Keystore, no exportable y ligada a la autenticación biométrica. El perfil, el selfie y el historial de accesos se guardan cifrados en el almacenamiento privado de la app. | Alberto Bartolomé |
-| Llamada a una API remota | Supabase: Auth para la sesión, PostgreSQL con Row Level Security para que cada socio solo vea sus datos, y una Edge Function que valida el QR en el torno (firma, caducidad y nonce de un solo uso). | Mario Marín |
+| Autenticación de usuario | Usuario y contraseña contra el backend (TLS) y huella (BiometricPrompt, `BIOMETRIC_STRONG`) para abrir la sesión cifrada y desbloquear el pase. Al iniciar sesión el móvil genera su clave de firma y la registra en el servidor: la cuenta queda vinculada a ese móvil. | Iván Mora |
+| Almacenamiento local de datos sensibles | La clave privada que firma los pases vive en el Android Keystore, no exportable y ligada a la huella. La sesión, el selfie y el historial local se guardan cifrados con AES-256-GCM y claves del Keystore. | Alberto Bartolomé |
+| Llamada a una API remota | Backend del grupo (el de la asignatura ampliado) sólo por HTTPS, con anclaje de la clave del servidor. Valida los pases en el servidor y comprueba la autorización (cada socio sólo ve lo suyo; las rutas del torno exigen rol de personal). | Mario Marín |
 | Permiso peligroso justificado | `CAMERA`, usada con CameraX para hacer el selfie en directo durante el alta. Permite comprobar en el torno que quien entra es el titular, y no se acepta una foto subida desde la galería. | Alberto Neumann |
 
 ## Convenciones del equipo
@@ -47,27 +54,36 @@ Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el tor
 
 ## Cómo compilar y ejecutar
 
-Hace falta Android Studio con el SDK y un JDK 17 o superior (el de Android Studio sirve).
+Hace falta Android Studio con el SDK y un JDK 17 o superior (el de Android Studio sirve), y Python 3.10+ para el backend.
 
-1. **Clonar y compilar.**
+1. **Compilar.**
 
    ```bash
    git clone git@github.com:mmarhin/gymit.git && cd gymit
-   ./gradlew assembleDebug
+   ./gradlew assembleDebug            # depuración
+   ./gradlew assembleRelease          # publicación: sale firmada sólo si están claves.properties y claves-grupo.jks
    ```
 
-2. **Arrancar el backend de la asignatura.** No está en este repositorio: es el material común del campus virtual (`Material comun backend y proyecto base.zip`, carpeta `backend/`), y los usuarios de prueba están en su `LEEME.md`.
+   La clave del grupo **no** está en el repositorio ni debe estarlo (ver la custodia en el documento de diseño, 4.1). Sin ella, `assembleRelease` genera los APK sin firmar.
+
+2. **Arrancar el backend del grupo** (está en `backend/`, sólo HTTPS):
 
    ```bash
-   python3 servidor.py          # o: java Servidor.java
+   cd backend && pip install -r requirements.txt
+   ./generar_certificado.sh           # sólo si no tienes certs/; ver backend/LEEME.md
+   python3 servidor.py                # https://127.0.0.1:8443
    ```
 
-3. **Llevar el puerto del backend al dispositivo e instalar.** La app apunta a `http://localhost:8080/` y el puerto se reenvía por adb, en emulador o en un móvil por USB:
+   Si generas certificados nuevos, la CA y los pines cambian: hay que copiar `certs/ca.pem` a `app/src/main/res/raw/ca_gymit.crt` y `torno/src/main/res/raw/ca_gymit.crt` y poner los dos pines que imprime el guion en los dos `network_security_config.xml`.
+
+3. **Llevar el puerto al dispositivo e instalar.** La app apunta a `https://localhost:8443/`:
 
    ```bash
-   adb reverse tcp:8080 tcp:8080
-   ./gradlew installDebug       # instala la app del socio y la del torno
+   adb reverse tcp:8443 tcp:8443
+   ./gradlew installDebug             # instala la app del socio y la del torno
    ```
+
+   El móvil o emulador necesita bloqueo de pantalla y una huella registrada.
 
 ## Reconocimiento de una aplicación real (apartado 5.4)
 
