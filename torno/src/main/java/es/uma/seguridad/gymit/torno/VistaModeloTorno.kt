@@ -33,9 +33,6 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
     private val _registro = MutableStateFlow<Resultado<List<Acceso>>?>(null)
     val registro: StateFlow<Resultado<List<Acceso>>?> = _registro.asStateFlow()
 
-    private val _aviso = MutableStateFlow<String?>(null)
-    val aviso: StateFlow<String?> = _aviso.asStateFlow()
-
     val personal: String get() = repositorio.nombrePersonal()
 
     private var ultimoTexto: String? = null
@@ -112,9 +109,6 @@ class VistaModeloTorno(private val repositorio: RepositorioTorno) : ViewModel() 
         _pantalla.value = Pantalla.Escaner
     }
 
-    fun cerrarAviso() {
-        _aviso.value = null
-    }
 
     fun salir() {
         viewModelScope.launch { repositorio.salir() }

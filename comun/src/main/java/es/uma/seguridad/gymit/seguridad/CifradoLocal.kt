@@ -1,0 +1,77 @@
+package es.uma.seguridad.gymit.seguridad
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/* ==========================================================================
+   CIFRADO LOCAL CON UNA CLAVE AES-256-GCM DEL ANDROID KEYSTORE
+
+   Lo comparten las dos apps para los datos que se cifran sin huella: el
+   historial y el selfie del socio (alias gymit_datos) y la sesión del torno
+   (alias gymit_torno_sesion). Una sola implementación que auditar.
+
+   Formato: nonce (12 bytes, lo genera el Keystore en cada init) seguido del
+   texto cifrado con su etiqueta de 128 bits. Un paquete alterado no se
+   descifra (AEADBadTagException).
+
+   La sesión del socio NO usa esto: su clave exige la huella en cada operación
+   y el cifrador pasa por BiometricPrompt (app/datos/Cripto.kt).
+   ========================================================================== */
+
+object CifradoLocal {
+
+    private const val ALMACEN = "AndroidKeyStore"
+    private const val TRANSFORMACION = "AES/GCM/NoPadding"
+    private const val BITS_ETIQUETA = 128
+    private const val BYTES_NONCE = 12
+
+    private fun almacen(): KeyStore = KeyStore.getInstance(ALMACEN).apply { load(null) }
+
+    /**
+     * La clave del alias, creándola la primera vez.
+     * @param terminalDesbloqueado sólo utilizable con el terminal desbloqueado.
+     */
+    private fun clave(alias: String, terminalDesbloqueado: Boolean): SecretKey {
+        (almacen().getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val generador = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ALMACEN)
+        generador.init(
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUnlockedDeviceRequired(terminalDesbloqueado)
+                .build()
+        )
+        return generador.generateKey()
+    }
+
+    fun cifrar(alias: String, claro: ByteArray, terminalDesbloqueado: Boolean): ByteArray {
+        val cifrador = Cipher.getInstance(TRANSFORMACION).apply { init(Cipher.ENCRYPT_MODE, clave(alias, terminalDesbloqueado)) }
+        return cifrador.iv + cifrador.doFinal(claro)
+    }
+
+    fun descifrar(alias: String, paquete: ByteArray, terminalDesbloqueado: Boolean): ByteArray {
+        require(paquete.size > BYTES_NONCE) { "Paquete demasiado corto" }
+        val cifrador = Cipher.getInstance(TRANSFORMACION).apply {
+            init(Cipher.DECRYPT_MODE, clave(alias, terminalDesbloqueado), GCMParameterSpec(BITS_ETIQUETA, paquete, 0, BYTES_NONCE))
+        }
+        return cifrador.doFinal(paquete, BYTES_NONCE, paquete.size - BYTES_NONCE)
+    }
+
+    /** Lo mismo para texto, en base64, para preferencias y columnas de la base de datos. */
+    fun cifrarTexto(alias: String, texto: String, terminalDesbloqueado: Boolean): String =
+        Base64.encodeToString(cifrar(alias, texto.toByteArray(Charsets.UTF_8), terminalDesbloqueado), Base64.NO_WRAP)
+
+    fun descifrarTexto(alias: String, paquete: String, terminalDesbloqueado: Boolean): String =
+        String(descifrar(alias, Base64.decode(paquete, Base64.NO_WRAP), terminalDesbloqueado), Charsets.UTF_8)
+
+    fun borrar(alias: String) {
+        almacen().deleteEntry(alias)
+    }
+}

@@ -98,14 +98,11 @@ fun AppTorno(vistaModelo: VistaModeloTorno) {
             }
             Pantalla.Escaner -> {
                 val lectura by vistaModelo.lectura.collectAsState()
-                val aviso by vistaModelo.aviso.collectAsState()
                 PantallaEscaner(
                     personal = vistaModelo.personal,
                     lectura = lectura,
-                    aviso = aviso,
                     onLeido = vistaModelo::leido,
                     onCerrarLectura = vistaModelo::cerrarLectura,
-                    onCerrarAviso = vistaModelo::cerrarAviso,
                     onRegistro = vistaModelo::abrirRegistro,
                     onSalir = vistaModelo::salir
                 )
@@ -146,10 +143,8 @@ private fun PantallaAccesoPersonal(cargando: Boolean, error: String?, onEntrar: 
 private fun PantallaEscaner(
     personal: String,
     lectura: Lectura?,
-    aviso: String?,
     onLeido: (String) -> Unit,
     onCerrarLectura: () -> Unit,
-    onCerrarAviso: () -> Unit,
     onRegistro: () -> Unit,
     onSalir: () -> Unit
 ) {
@@ -230,13 +225,6 @@ private fun PantallaEscaner(
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium
             )
-        }
-
-        if (aviso != null) {
-            Snackbar(
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp).padding(bottom = 90.dp),
-                action = { TextButton(onClick = onCerrarAviso) { Text("Vale") } }
-            ) { Text(aviso) }
         }
 
         AnimatedVisibility(

@@ -3,6 +3,7 @@ package es.uma.seguridad.gymit.datos
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import es.uma.seguridad.gymit.seguridad.CifradoLocal
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
@@ -51,7 +52,6 @@ object Cripto {
     private const val ALMACEN = "AndroidKeyStore"
     private const val TRANSFORMACION = "AES/GCM/NoPadding"
     private const val BITS_ETIQUETA = 128
-    private const val BYTES_NONCE = 12
     private const val SEPARADOR = ":"
 
     private fun almacen(): KeyStore = KeyStore.getInstance(ALMACEN).apply { load(null) }
@@ -109,40 +109,14 @@ object Cripto {
        terminal desbloqueado.
        ---------------------------------------------------------------------- */
 
-    private fun claveDatos(): SecretKey {
-        (almacen().getEntry(ALIAS_DATOS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        val generador = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ALMACEN)
-        generador.init(
-            KeyGenParameterSpec.Builder(ALIAS_DATOS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .setUnlockedDeviceRequired(true)
-                .build()
-        )
-        return generador.generateKey()
-    }
+    // La implementación es común a las dos apps: comun/.../seguridad/CifradoLocal.kt
+    fun cifrarDatos(claro: ByteArray): ByteArray = CifradoLocal.cifrar(ALIAS_DATOS, claro, terminalDesbloqueado = true)
 
-    /** nonce (12 bytes) seguido del texto cifrado con su etiqueta. */
-    fun cifrarDatos(claro: ByteArray): ByteArray {
-        val cifrador = Cipher.getInstance(TRANSFORMACION).apply { init(Cipher.ENCRYPT_MODE, claveDatos()) }
-        return cifrador.iv + cifrador.doFinal(claro)
-    }
+    fun descifrarDatos(paquete: ByteArray): ByteArray = CifradoLocal.descifrar(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
 
-    fun descifrarDatos(paquete: ByteArray): ByteArray {
-        require(paquete.size > BYTES_NONCE) { "Paquete demasiado corto" }
-        val cifrador = Cipher.getInstance(TRANSFORMACION).apply {
-            init(Cipher.DECRYPT_MODE, claveDatos(), GCMParameterSpec(BITS_ETIQUETA, paquete, 0, BYTES_NONCE))
-        }
-        return cifrador.doFinal(paquete, BYTES_NONCE, paquete.size - BYTES_NONCE)
-    }
+    fun cifrarTexto(texto: String): String = CifradoLocal.cifrarTexto(ALIAS_DATOS, texto, terminalDesbloqueado = true)
 
-    /** Lo mismo para texto, en base64, para las columnas de la base de datos. */
-    fun cifrarTexto(texto: String): String =
-        Base64.encodeToString(cifrarDatos(texto.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-
-    fun descifrarTexto(paquete: String): String =
-        String(descifrarDatos(Base64.decode(paquete, Base64.NO_WRAP)), Charsets.UTF_8)
+    fun descifrarTexto(paquete: String): String = CifradoLocal.descifrarTexto(ALIAS_DATOS, paquete, terminalDesbloqueado = true)
 
     /* ----------------------------------------------------------------------
        LA CLAVE DEL PASE: la credencial de acceso al gimnasio.

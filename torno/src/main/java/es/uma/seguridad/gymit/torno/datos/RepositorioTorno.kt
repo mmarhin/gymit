@@ -1,19 +1,12 @@
 package es.uma.seguridad.gymit.torno.datos
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
 import es.uma.seguridad.gymit.pase.FormatoPase
+import es.uma.seguridad.gymit.seguridad.CifradoLocal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /** Lo que puede salir de una operación del torno. */
 sealed interface Resultado<out T> {
@@ -36,12 +29,17 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
 
     private val preferencias = contexto.getSharedPreferences("sesion_torno", Context.MODE_PRIVATE)
 
+    // Se descifran una vez al crear el repositorio y quedan en memoria: leerlos en
+    // cada recomposición sería una operación del Keystore por fotograma del lector
     @Volatile
     private var token: String? = leer(CLAVE_TOKEN)
 
+    @Volatile
+    private var nombre: String? = leer(CLAVE_NOMBRE)
+
     fun haySesion() = token != null
 
-    fun nombrePersonal(): String = leer(CLAVE_NOMBRE) ?: "Personal"
+    fun nombrePersonal(): String = nombre ?: "Personal"
 
     /**
      * Entra con una cuenta de personal. Que una cuenta de socio no pueda
@@ -59,6 +57,7 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
                 .putString(CLAVE_NOMBRE, cifrar(respuesta.nombre))
                 .commit()
             token = respuesta.token
+            nombre = respuesta.nombre
             Resultado.Exito(Unit)
         } catch (e: HttpException) {
             Resultado.Error("Usuario o contraseña incorrectos.")
@@ -113,9 +112,10 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
 
     private fun salirLocal() {
         token = null
+        nombre = null
         preferencias.edit().clear().commit()
         try {
-            almacen().deleteEntry(ALIAS)
+            CifradoLocal.borrar(ALIAS)
         } catch (_: Exception) {
         }
     }
@@ -130,34 +130,13 @@ class RepositorioTorno(contexto: Context, private val api: ApiTorno = ClienteRed
 
     /* ---------------- cifrado del fichero de sesión ---------------- */
 
-    private fun almacen() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-
-    private fun clave(): SecretKey {
-        (almacen().getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-            )
-        }.generateKey()
-    }
-
-    private fun cifrar(texto: String): String {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, clave()) }
-        return Base64.encodeToString(c.iv + c.doFinal(texto.toByteArray(Charsets.UTF_8)), Base64.NO_WRAP)
-    }
+    // Sin condición de terminal desbloqueado: el torno está desatendido (ver la cabecera)
+    private fun cifrar(texto: String): String = CifradoLocal.cifrarTexto(ALIAS, texto, terminalDesbloqueado = false)
 
     private fun leer(campo: String): String? {
         val guardado = preferencias.getString(campo, null) ?: return null
         return try {
-            val datos = Base64.decode(guardado, Base64.NO_WRAP)
-            val c = Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE, clave(), GCMParameterSpec(128, datos, 0, 12))
-            }
-            String(c.doFinal(datos, 12, datos.size - 12), Charsets.UTF_8)
+            CifradoLocal.descifrarTexto(ALIAS, guardado, terminalDesbloqueado = false)
         } catch (e: Exception) {
             // Ilegible (clave borrada o fichero tocado): se descarta y hay que volver a entrar
             preferencias.edit().clear().commit()
