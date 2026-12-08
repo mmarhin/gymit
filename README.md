@@ -87,6 +87,20 @@ Para compilar se necesita Android Studio con SDK 37 y JDK 17 o superior. El back
 
    En el torno repetid el túnel con su serial e instalad `torno/build/outputs/apk/debug/torno-debug.apk`. El dispositivo del socio necesita bloqueo de pantalla y una huella registrada.
 
+## Firmar el APK de entrega
+
+La firma se hace en el equipo que tenga acceso a la clave del grupo. Usad el APK reducido `app/build/outputs/apk/release/app-release-unsigned.apk` del commit de entrega. Con las herramientas de Android SDK Build Tools en el `PATH`:
+
+```bash
+zipalign -c -P 16 -v 4 app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner sign --ks /ruta/al/claves-grupo.jks --ks-key-alias grupo \
+  --out gymit-socio-3.0.apk app/build/outputs/apk/release/app-release-unsigned.apk
+apksigner verify --verbose --print-certs gymit-socio-3.0.apk
+shasum -a 256 gymit-socio-3.0.apk
+```
+
+Introducid la contraseña cuando la pida `apksigner`. Comparad la huella del certificado con el apartado 4.1 del [diseño de seguridad](docs/DISENO_SEGURIDAD.md). Instalad y abrid el fichero firmado en un emulador limpio y recién reiniciado. Copiad el SHA-256 del fichero a la nota de puesta en marcha y a `SHA256SUMS.txt`.
+
 ## Reconocimiento de una aplicación real (apartado 5.4)
 
 **Aplicación analizada:** Basic-Fit · **Paquete:** `com.basicfit.trainingApp` · **Versión:** 1.98.2 (versionCode 2987).
