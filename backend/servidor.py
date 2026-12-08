@@ -6,9 +6,8 @@ Parte del backend común de la asignatura y lo amplía con lo que Gymit
 necesita para que el pase QR sea auténtico, y con las comprobaciones de
 autorización que el común dejaba fuera a propósito.
 
-    pip install -r requirements.txt
     ./generar_certificado.sh            # sólo la primera vez (ver LEEME.md)
-    python3 servidor.py                 # https://127.0.0.1:8443
+    uv run --locked servidor.py         # instala uv.lock y arranca en https://127.0.0.1:8443
 
 Diferencias con el backend común
 --------------------------------
@@ -54,7 +53,7 @@ try:
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 except ImportError:  # pragma: no cover - mensaje para quien lo despliega
-    sys.exit("Falta la biblioteca 'cryptography'. Instálala con: pip install -r requirements.txt")
+    sys.exit("Falta la biblioteca 'cryptography'. Arranca el servidor con: uv run --locked servidor.py")
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PUERTO = int(os.environ.get("PUERTO", "8443"))

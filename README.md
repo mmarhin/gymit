@@ -54,19 +54,17 @@ Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el tor
 
 ## Cómo compilar y ejecutar
 
-Para compilar se necesita Android Studio con SDK 37 y JDK 17 o superior. El backend usa Python 3.10+. Para instalar los APK ya compilados del paquete, seguid la [nota de puesta en marcha](docs/PUESTA_EN_MARCHA.md).
+Para compilar se necesita Android Studio con SDK 37 y JDK 17 o superior. El backend usa Python 3.10+ y [uv](https://docs.astral.sh/uv/). Para instalar los APK ya compilados del paquete, seguid la [nota de puesta en marcha](docs/PUESTA_EN_MARCHA.md).
 
-1. **Clonar la rama de trabajo y preparar el backend.**
+1. **Clonar la rama de trabajo y arrancar el backend.**
 
    ```bash
    git clone --branch feat/bloque-3 git@github.com:mmarhin/gymit.git
    cd gymit
    cd backend
-   python3 -m venv .venv
-   .venv/bin/python -m pip install -r requirements.txt
    ```
 
-   Usad los certificados del paquete o generad un juego de desarrollo propio con `./generar_certificado.sh`. Si cambia la CA, copiad `certs/ca.pem` a `app/src/debug/res/raw/ca_gymit.crt` y `torno/src/debug/res/raw/ca_gymit.crt`. Si cambian las claves ancladas, actualizad los dos pines en los cuatro `network_security_config.xml` de `main` y `debug`. Hacedlo antes de compilar. Arrancad desde `backend/` con `.venv/bin/python servidor.py`.
+   Usad los certificados del paquete o generad un juego de desarrollo propio con `./generar_certificado.sh`. Si cambia la CA, copiad `certs/ca.pem` a `app/src/debug/res/raw/ca_gymit.crt` y `torno/src/debug/res/raw/ca_gymit.crt`. Si cambian las claves ancladas, actualizad los dos pines en los cuatro `network_security_config.xml` de `main` y `debug`. Hacedlo antes de compilar. Arrancad desde `backend/` con `uv run --locked servidor.py`, que la primera vez instala en `.venv` las versiones de `uv.lock`.
 
 2. **Compilar desde la raíz de Gymit en otra terminal.**
 

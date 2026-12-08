@@ -10,16 +10,14 @@ Los APK `gymit-socio-3.0-prueba.apk` y `gymit-torno-3.0-prueba.apk` sirven para 
 
 ## 2. Arrancar el backend
 
-Con Python 3.10+ y desde el paquete descomprimido:
+Hace falta [uv](https://docs.astral.sh/uv/) (probado con 0.11.16): `winget install --id=astral-sh.uv -e` en Windows (y abrid una terminal nueva), `brew install uv` en macOS o `pipx install uv==0.11.16` en Linux (en Ubuntu y Debian, antes `sudo apt install pipx`). Si no hay Python 3.10+, uv lo descarga. Desde el paquete descomprimido:
 
 ```bash
 cd backend
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python servidor.py
+uv run --locked servidor.py      # instala las versiones de uv.lock, comprobando sus hashes, y arranca
 ```
 
-En Windows, usad `py -m venv .venv` y `.venv\Scripts\python.exe` en los dos últimos comandos. Dejad abierta esta terminal. En otra, desde `backend/`, comprobad que responde `curl --cacert certs/ca.pem https://localhost:8443/api/salud` (en PowerShell, `curl.exe`).
+Dejad abierta esta terminal. En otra, desde `backend/`, comprobad que responde `curl --cacert certs/ca.pem https://localhost:8443/api/salud` (en PowerShell, `curl.exe`).
 
 Usad el `certs/` del paquete. Contiene la CA de laboratorio, el certificado para `localhost` y su clave de servidor. Los APK de prueba confían en esa CA y verifican los pines del servidor. Usad los certificados suministrados con esos APK. El APK de publicación exige una cadena de confianza del sistema y la clave anclada. Con el backend docente se puede abrir el APK de publicación, pero el inicio de sesión falla por el certificado. **No regeneréis el certificado**: `certs/` no incluye la clave de la CA, así que el guion crearía otra CA y los APK de prueba dejarían de conectar.
 

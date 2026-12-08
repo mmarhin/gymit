@@ -5,11 +5,12 @@ Es el backend común de la asignatura (`servidor.py`, Python) **ampliado por el 
 ## Puesta en marcha
 
 ```bash
-pip install -r requirements.txt     # cryptography, para verificar la firma de los pases
 ./generar_certificado.sh            # SÓLO si no tienes ya certs/ (ver «Certificados»)
-python3 servidor.py                 # https://127.0.0.1:8443
+uv run --locked servidor.py         # instala cryptography en .venv según uv.lock y arranca en https://127.0.0.1:8443
 adb reverse tcp:8443 tcp:8443       # para que el móvil llegue como localhost:8443
 ```
+
+Las dependencias se gestionan con [uv](https://docs.astral.sh/uv/). Se declaran en `pyproject.toml` y su árbol completo (`cryptography`, `cffi`, `pycparser` y, sólo con Python 3.10, `typing-extensions`) queda fijado, con hashes, en `uv.lock`. `--locked` hace que uv se niegue a arrancar si el lock no corresponde a `pyproject.toml`. Para cambiar una dependencia: editad `pyproject.toml`, ejecutad `uv lock` y subid los dos ficheros.
 
 Variables opcionales: `PUERTO` (8443), `CERT` y `CLAVE` (rutas al certificado y su clave), `ESCUCHA` (127.0.0.1; usa `0.0.0.0` sólo si de verdad necesitas la red local).
 

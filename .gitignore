@@ -53,3 +53,6 @@ variables.ps1
 
 # Material criptográfico del backend: certs/ se entrega en el paquete, no en git
 backend/certs/
+
+# Entorno virtual del backend (lo crea uv)
+backend/.venv/

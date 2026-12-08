@@ -1,0 +1,14 @@
+[project]
+name = "gymit-backend"
+# Equivale al versionName «3.0-bloque3» de los APK; PEP 440 no admite el guion
+version = "3.0+bloque3"
+description = "Backend del grupo K (Gymit): el común de la asignatura ampliado para el Bloque III"
+requires-python = ">=3.10"
+dependencies = [
+    # Verificación de la firma EC de los pases; versión fija (P3.3, lista de verificación)
+    "cryptography==51.0.1",
+]
+
+[tool.uv]
+# servidor.py es un guion, no un paquete instalable
+package = false
