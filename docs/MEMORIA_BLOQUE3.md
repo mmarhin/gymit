@@ -9,9 +9,9 @@
 | Iván Mora Gómez | ivanmora17 | Autenticación de usuario |
 | Alberto Neumann García | albertng31 | Permiso peligroso justificado (cámara) |
 
-La implementación del Bloque III está en [`feat/bloque-3`](https://github.com/mmarhin/gymit/tree/feat/bloque-3). Al preparar el paquete se fijará el commit que corresponde al APK firmado.
+La implementación del Bloque III está en [`feat/bloque-3`](https://github.com/mmarhin/gymit/tree/feat/bloque-3). El commit y la etiqueta que corresponden al APK firmado están en la nota de puesta en marcha.
 
-Esta memoria documenta el trabajo del Bloque III. Tiene tres partes: la descripción de la aplicación (1), los documentos de grupo de las prácticas P3.1, P3.2 y P3.3 adaptados a Gymit (2 a 4) y el contenido del paquete de entrega (5). El **documento de diseño de seguridad**, con sus cinco apartados y la lista de verificación, va aparte (`DISENO_SEGURIDAD.md`), y la **nota de puesta en marcha** también (`PUESTA_EN_MARCHA.md`).
+Esta memoria documenta el trabajo del Bloque III. Tiene tres partes: la descripción de la aplicación (1), los documentos de grupo de las prácticas P3.1, P3.2 y P3.3 adaptados a Gymit (2 a 4) y el contenido del paquete de entrega (5). El **documento de diseño de seguridad**, con sus cinco apartados y la lista de verificación, va aparte (`DISENO_SEGURIDAD.pdf`), y la **nota de puesta en marcha** también (`PUESTA_EN_MARCHA.pdf`). Las tres se entregan juntas al grupo auditor.
 
 ---
 
@@ -151,15 +151,17 @@ Si el móvil no tiene una biometría fuerte registrada, el acceso lo avisa antes
 - **Medida de resiliencia:** la comprobación de la firma, una sola para el grupo, que además bloquea la vinculación del móvil en una copia reempaquetada.
 - **Enlace profundo:** rango validado en el cliente y propiedad en el servidor.
 
-Desde una copia limpia se construyeron las dos variantes de publicación sin la clave del grupo. En sus manifiestos de compilación se verificaron la ausencia de `debuggable`, `allowBackup=false` y la política de red sin CA de laboratorio. Para cerrar la entrega quedan la firma, el arranque y el SHA-256 del APK exacto, y la etiqueta del commit que le corresponde.
+Desde una copia limpia se construyeron las dos variantes de publicación sin la clave del grupo. En sus manifiestos de compilación se verificaron la ausencia de `debuggable`, `allowBackup=false` y la política de red sin CA de laboratorio. El APK definitivo se firma con la clave del grupo, se comprueba con `apksigner` y se arranca en un emulador recién reiniciado; su SHA-256 y el commit etiquetado están en la nota de puesta en marcha.
 
-**6.3 · Documento de diseño.** Los cinco apartados y la lista de los 16 puntos de P3.3 están en el diseño. Cada fila indica qué se verificó en la compilación o en el código y qué se debe confirmar con el APK definitivo.
+**6.3 · Documento de diseño.** Los cinco apartados y la lista de los 16 puntos de P3.3 están en el diseño. Cada fila indica cómo se verificó.
+
+**Revisión independiente.** Antes de cerrar el paquete, un miembro del grupo que no escribió el código revisado repitió las comprobaciones sobre los artefactos (08/12/2026, emulador API 37): compilación desde un clon limpio, tests unitarios e instrumentados, 31 pruebas contra la API (IDOR, roles, bloqueo, pases reutilizados, caducados, futuros o firmados con otra clave), manifiesto y `dex` de publicación, cifrado en disco, `FLAG_SECURE`, enlace profundo con las seis entradas, huella nueva, cierre de sesión, torno y APK de publicación firmado con una clave de prueba. Encontró cuatro problemas que se corrigieron (commits `d6c5732` y `91e9bc2`): el guion de certificados fallaba sin mensaje en Git Bash de Windows, `cryptography` no tenía versión fija, un fallo pasajero al abrir la sesión la borraba, y el apartado 4.5 omitía dos clases que conservan su nombre. Los resultados están en el documento de diseño, marcados como «revisión independiente».
 
 **6.4 · Paquete de entrega.** Ver el apartado 5 de esta memoria.
 
 **Backend modificado.** La P3.3 pide que, si se añade escritura, se diga quién puede escribir qué y dónde se comprueba: está en el punto 10 del apartado 5 del documento de diseño.
 
-**Mediciones de referencia del socio.** En una compilación anterior R8 redujo el APK de 57,9 a 4,9 MB y de 22 858 a 4 339 clases. El manifiesto declara cinco permisos y dos componentes exportados. Los tiempos de resiliencia se midieron sobre las copias indicadas en el apartado 4.6 del diseño.
+**Mediciones de referencia del socio.** R8 reduce el APK de 57,9 a 4,9 MB y de 22 858 a 4 339 clases (detalle en el apartado 4.5 del diseño). El manifiesto declara cinco permisos y dos componentes exportados. Los tiempos de resiliencia se midieron sobre las copias indicadas en el apartado 4.6 del diseño.
 
 ---
 
@@ -167,12 +169,13 @@ Desde una copia limpia se construyeron las dos variantes de publicación sin la 
 
 | Para | Qué | Dónde |
 |---|---|---|
-| Profesor | Proyecto completo con el código fuente | Enlace al commit y etiqueta cuando se cierre el paquete, o ZIP de ese estado |
+| Profesor | Proyecto completo con el código fuente | Enlace a la etiqueta del repositorio indicada en la nota de puesta en marcha, o ZIP de ese estado |
 | Grupo auditor | APK de publicación firmado y reducido (el que se audita) | `gymit-socio-3.0.apk` (y `gymit-torno-3.0.apk`) |
 | Grupo auditor | Variante de depuración, para usar la app contra el backend | `gymit-socio-3.0-prueba.apk` (y `gymit-torno-3.0-prueba.apk`) |
 | Grupo auditor | Su resumen SHA-256 | En la nota de puesta en marcha y en `SHA256SUMS.txt` |
 | Grupo auditor | Documento de diseño de seguridad | `DISENO_SEGURIDAD.pdf` |
-| Grupo auditor | Nota de puesta en marcha de una página | `PUESTA_EN_MARCHA.pdf`. Pendiente de incorporar el hash y acreditar la prueba de otra persona con el paquete final |
+| Grupo auditor | Descripción de la aplicación y trabajo del bloque (esta memoria) | `MEMORIA_BLOQUE3.pdf` |
+| Grupo auditor | Nota de puesta en marcha de una página | `PUESTA_EN_MARCHA.pdf`, con el SHA-256 del APK firmado y la prueba hecha por una persona distinta de quien la redactó |
 | Grupo auditor | Carpeta del backend del grupo | `backend/` con `ca.pem`, `servidor.pem` y `servidor.key` de laboratorio bajo `certs/` |
 
 El código fuente no se reparte al grupo auditor hasta después de su informe.

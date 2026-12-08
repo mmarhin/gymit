@@ -21,7 +21,7 @@ python3 -m venv .venv
 
 En Windows, usad `py -m venv .venv` y `.venv\Scripts\python.exe` en los dos últimos comandos. Dejad abierta esta terminal. En otra, desde `backend/`, comprobad que responde `curl --cacert certs/ca.pem https://localhost:8443/api/salud` (en PowerShell, `curl.exe`).
 
-Usad el `certs/` del paquete. Contiene la CA de laboratorio, el certificado para `localhost` y su clave de servidor. Los APK de prueba confían en esa CA y verifican los pines del servidor. Usad los certificados suministrados con esos APK. El APK de publicación exige una cadena de confianza del sistema y la clave anclada. Con el backend docente se puede abrir el APK de publicación, pero el inicio de sesión falla por el certificado.
+Usad el `certs/` del paquete. Contiene la CA de laboratorio, el certificado para `localhost` y su clave de servidor. Los APK de prueba confían en esa CA y verifican los pines del servidor. Usad los certificados suministrados con esos APK. El APK de publicación exige una cadena de confianza del sistema y la clave anclada. Con el backend docente se puede abrir el APK de publicación, pero el inicio de sesión falla por el certificado. **No regeneréis el certificado**: `certs/` no incluye la clave de la CA, así que el guion crearía otra CA y los APK de prueba dejarían de conectar.
 
 ## 3. Instalar y probar
 

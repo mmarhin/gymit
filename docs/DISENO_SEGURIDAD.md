@@ -5,7 +5,9 @@ Versión del proyecto `3.0-bloque3` (versionCode 3). La nota de puesta en marcha
 
 Este documento describe qué protege Gymit, con qué y contra quién, y también lo que decidimos **no** proteger. Está escrito para el grupo que nos auditará en el Bloque IV, que trabajará con el APK de publicación y con este documento, sin el código y sin poder preguntarnos. Las comprobaciones de compilaciones anteriores sirven de referencia. El manifiesto de una compilación `release` sin firmar se puede inspeccionar, pero la firma, el arranque y el hash se verifican sobre el APK exacto del paquete.
 
-La descripción funcional de la aplicación (pantallas, arquitectura, flujo de cada operación) está en la memoria del bloque (`docs/MEMORIA_BLOQUE3.md`, apartado 1). Cómo ponerla en marcha está en `docs/PUESTA_EN_MARCHA.md`.
+La descripción funcional de la aplicación (pantallas, arquitectura, flujo de cada operación) está en la memoria del bloque (`MEMORIA_BLOQUE3.pdf`, apartado 1), que se entrega junto a este documento. Cómo ponerla en marcha está en la nota de puesta en marcha (`PUESTA_EN_MARCHA.pdf`).
+
+Las comprobaciones marcadas como **revisión independiente** las hizo un miembro del grupo que no escribió el código revisado, el 08/12/2026, en un emulador Pixel 8 con API 37, contra el backend del grupo con certificados de laboratorio propios. Usó las compilaciones del commit `9ce41b9` y, en el caso del APK de publicación, una firma con una clave de prueba, no la del grupo. Los arreglos posteriores (commit `91e9bc2`, sin cambios en la superficie ni en la red) se volvieron a probar en el mismo emulador: inicio de sesión, apertura con la huella y cancelación.
 
 ---
 
@@ -112,7 +114,18 @@ El inventario empezado en la P2.2, con la columna de protección completa (P3.1,
 | Registros | Token y cuerpos HTTP visibles | Interceptor BASIC sólo en depuración. Los registros propios de publicación conservan diagnósticos sin datos de sesión | Metadatos de peticiones en depuración y diagnóstico de integridad en publicación |
 | Pase | QR sin firma | Firma EC P-256 con clave del Keystore ligada a biometría | La imagen del QR se puede fotografiar desde otro dispositivo mientras sea válida |
 
-En el emulador API 37 se registraron resultados de una compilación anterior el 07/12/2026. Para cerrar la comprobación de grupo, anotar la variante y el SHA-256, probar acceso, listado, detalle y cierre de sesión y guardar los resultados de las tres comprobaciones: `sesion.xml`, filas de SQLite y logcat durante el recorrido. El recorrido con el backend docente se hace con los APK de prueba. En el APK firmado se comprueba por separado que `run-as` responde «package not debuggable». No incluyáis tokens, contraseñas ni datos personales en las evidencias.
+**Resultado de la revisión independiente** (APK de depuración, recorrido de acceso, listado, detalle y cierre de sesión):
+
+| Comprobación | Resultado |
+|---|---|
+| `shared_prefs/sesion.xml` | Una sola entrada, `datos`, con `nonce:cifrado` en base64. Ningún campo en claro |
+| Filas de `gymit.db` | `titulo` y `contenido` cifrados, `propietario` como resumen, `fecha` en claro (punto 4 del apartado 5) |
+| logcat durante el recorrido | Sólo líneas del nivel BASIC (método, URL, código y tamaño), sin cuerpos ni token |
+| Huella nueva registrada en el dispositivo | Al reabrir no aparece el diálogo; aviso «Vuelve a iniciar sesión» y quedan borrados `sesion.xml`, el historial local (0 filas) y el selfie. Al volver a entrar se crea una clave nueva y funciona |
+| Cerrar sesión | `POST /api/logout` devuelve 204; `sesion.xml` queda vacío y el historial local, con 0 filas |
+| Cancelar el diálogo de la huella | La app se queda en «Abre Gymit» con un aviso, sin mostrar ningún dato |
+| Actualizar sobre la app del Bloque II instalada | Sin cierres; se retiran los campos heredados y Room sustituye la base |
+| APK de publicación, `run-as es.uma.seguridad.gymit` | «package not debuggable» |
 
 ---
 
@@ -145,7 +158,7 @@ El backend sólo sirve por TLS 1.2 o superior. Sin certificado no arranca: no ex
 | `47fUQ4DfjzemKRdZDyCEgMGGdaFMcNMD8wQ1Q+Nm5sk=` | `backend/certs/servidor.key` | ACTUAL verificado con `servidor.pem` |
 | `dNxN1aIabrdn4apMtslMfFg67+Ab60SuG90KFASLWjM=` | `backend/certs/reserva.key` | RESERVA verificada con la clave bajo custodia |
 
-El juego TLS del paquete debe corresponder a estos valores. Antes de cerrar los APK, comparad el SPKI del certificado activo con el pin actual según el [LEEME del backend](../backend/LEEME.md#certificados) y verificad la correspondencia de la reserva bajo custodia.
+El certificado de `backend/certs/` que se entrega lleva la clave del pin ACTUAL. Se puede comprobar calculando el SPKI de `servidor.pem` como indica `backend/LEEME.md` (apartado «Certificados»). La clave de reserva no se entrega: está bajo custodia (4.1).
 
 - Anclar la clave pública permite **renovar el certificado** (otra caducidad, otro nombre) sin publicar otra versión de la app: `generar_certificado.sh` reutiliza la clave.
 - El pin de reserva permite **cambiar de clave** si la actual se compromete, también sin publicar otra versión.
@@ -169,10 +182,12 @@ El juego TLS del paquete debe corresponder a estos valores. Antes de cerrar los 
 |---|---|
 | APK de prueba con la CA del laboratorio y el backend del paquete | Inicio de sesión, vinculación, historial y validación del pase por HTTPS. El caso del torno tiene una prueba en `ValidacionPaseTest.kt` |
 | APK de publicación contra ese mismo backend | El APK abre. El inicio de sesión se rechaza por la cadena de laboratorio. La CA tampoco aparece en sus recursos |
-| Anclaje, con una cadena confiable en un entorno de verificación | Se acepta la clave anclada y se rechaza una clave distinta. Hay que registrar los resultados con la versión y los certificados de la prueba |
+| Anclaje, con una cadena confiable en un entorno de verificación | Se acepta la clave anclada y se rechaza una clave distinta (resultado en el párrafo siguiente) |
 | Backend | Responde a salud por HTTPS con la CA del paquete. Sin esa CA, el cliente rechaza la cadena |
 
-**Resultado del 08/12/2026, emulador Android 12 (API 31).** Las dos compilaciones de depuración devolvieron HTTP 200 al solicitar `https://localhost:8443/api/salud` con los pines del apartado 3.2. Con copias temporales que sólo cambiaban los dos pines, manteniendo el mismo backend, certificado y CA, Android rechazó la conexión con `SSLHandshakeException: Pin verification failed` en ambas apps. También pasó `ValidacionPaseTest` con el anclaje activo. Los recursos compilados de publicación mantienen ambos pines y excluyen la CA de laboratorio. La verificación del APK firmado se registra al cerrar el paquete.
+**Resultado del 08/12/2026, emulador Android 12 (API 31).** Las dos compilaciones de depuración devolvieron HTTP 200 al solicitar `https://localhost:8443/api/salud` con los pines del apartado 3.2. Con copias temporales que sólo cambiaban los dos pines, manteniendo el mismo backend, certificado y CA, Android rechazó la conexión con `SSLHandshakeException: Pin verification failed` en ambas apps. También pasó `ValidacionPaseTest` con el anclaje activo. Los recursos compilados de publicación mantienen ambos pines y excluyen la CA de laboratorio.
+
+**Revisión independiente (API 37).** Las compilaciones de depuración, con la CA y los pines de laboratorio de la prueba, iniciaron sesión por TLS y pasaron `ValidacionPaseTest` con el anclaje activo. El APK de publicación arrancó, y su inicio de sesión contra el backend de laboratorio falló con «No se ha podido conectar». El backend registró `CERTIFICATE_UNKNOWN`: la variante publicada no confía en la CA de laboratorio, que es lo buscado (3.1).
 
 ### 3.6 Lo que el canal no protege
 
@@ -192,7 +207,7 @@ El juego TLS del paquete debe corresponder a estos valores. Antes de cerrar los 
 
 - El APK definitivo debe firmarse con la **clave del grupo**: `claves-grupo.jks`, alias `grupo`, RSA 3072, validez de 10 años, PKCS12.
   `apksigner` → `CN=Gymit grupo K, OU=Seguridad en Entornos Moviles, O=Universidad de Malaga, L=Malaga, ST=Malaga, C=ES`, SHA-256 del certificado `f7e67c9505c74499ca724623091348af2aff02f0e53409e1644606b9496106e6`. Esquema v2.
-- **Correspondencia con el código.** Se desactivan `vcsInfo` y `dependenciesInfo` para eliminar fuentes de variación. Al cerrar el paquete, fijad el commit, comprobad el certificado con `apksigner` y calculad el SHA-256 del APK firmado. Si se reconstruye para demostrar reproducibilidad, comparad el hash con el del fichero entregado.
+- **Correspondencia con el código.** Se desactivan `vcsInfo` y `dependenciesInfo` para eliminar fuentes de variación. El commit y la etiqueta del repositorio que corresponden al APK, y el SHA-256 del APK firmado, están en la nota de puesta en marcha. El certificado del APK entregado se ha comprobado con `apksigner` y coincide con el de arriba.
 - `claves-grupo.jks` y `claves.properties` están en `.gitignore` y **no aparecen en ningún commit** (`git log --all --name-only | grep -E "jks|claves.properties"` no devuelve nada). Quien clone el repositorio construye la variante de publicación igualmente, sin firmar.
 - **Custodia:**
   - **Quién la guarda y dónde:** Alberto Bartolomé Iruela, en su equipo, fuera del repositorio. Junto a ella, y con la misma custodia, `backend/certs/ca.key` y `backend/certs/reserva.key`.
@@ -228,11 +243,11 @@ En la compilación `release` inspeccionada, `android:debuggable` está ausente; 
 
 ### 4.3 Entradas desde fuera: el enlace profundo
 
-`gymit://entrada/{id}`, contrastado en una prueba funcional anterior con las seis entradas de la P3.3 (`2`, `999999`, `../../etc/passwd`, `-1`, `99999999999999999999` y `4`, que es una entrada de otro socio):
+`gymit://entrada/{id}`, contrastado en la revisión independiente con las seis entradas de la P3.3 (`2`, `999999`, `../../etc/passwd`, `-1`, `99999999999999999999` y `4`, que es una entrada de otro socio):
 
 - **Sin la sesión abierta, ninguna pasa de la pantalla de la huella.** Y cada llamada externa vuelve a bloquear la sesión, también con Gymit abierta: la actividad es `singleTask`, así que un enlace con la app abierta llega por `onNewIntent` (no apila otra instancia) y bloquea la sesión. La huella se pide **en cada invocación, una sola vez**: `MainActivity` guarda el enlace, se lo quita a Navigation (que, con `FLAG_ACTIVITY_NEW_TASK`, relanzaría la tarea) y lo abre la navegación después de la huella, sólo si encaja con `gymit://entrada/{id}`. Si no había ninguna sesión, el enlace espera: se abre encima del alta o del pase después de que el socio inicie sesión y ponga el dedo.
 - Con la huella: `2` abre el detalle; `999999` llega al servidor y da 404; `-1` **no llega al servidor** (el repositorio exige `1..999999999`); `4` llega al servidor y da 404 porque **el servidor sólo busca entre las entradas del propio socio** (el IDOR del backend común está cerrado); `../../etc/passwd` y el número que no cabe en un `Int` los descarta la navegación (`NavType.IntType`) antes de llegar a nuestro código.
-- En la prueba anterior no se registró un cierre inesperado. Repetid la comprobación con el APK funcional que se incorpore al paquete y anotad su variante y SHA-256.
+- Las seis se lanzaron con `adb shell am start -a android.intent.action.VIEW -d …` en dos rondas, sin sesión y con sesión, sobre el APK de depuración: ningún cierre inesperado. Sin sesión, las seis se quedan en «Abre Gymit»; con sesión, cada una pide la huella y da el resultado descrito arriba.
 - El mensaje de error es el mismo para «no existe», «es de otro» y «no válido», y el título de la pantalla no muestra el valor recibido.
 
 No hay componentes que reenvíen Intents ni `PendingIntent` propios. La acción externa de abrir ajustes usa `ACTION_APPLICATION_DETAILS_SETTINGS` con el URI de la **propia** app cuando el socio ha denegado la cámara dos veces; no lleva datos que vengan de fuera.
@@ -241,8 +256,8 @@ No hay componentes que reenvíen Intents ni `PendingIntent` propios. La acción 
 
 | Fuga | Estado | Cómo se comprobó |
 |---|---|---|
-| **Pantalla** (recientes y capturas) | Protección en ambas apps | El socio usa `VentanaSegura()` en pase, historial, detalle, perfil y alta. El torno la usa en escáner, veredicto y registro. En el APK de depuración de esta revisión se confirmó por ADB que el escáner y el registro mantienen `FLAG_SECURE` en Android 12. Comprobar la miniatura y una captura en esas pantallas con los APK del paquete. Sigue siendo posible fotografiar la pantalla con otro dispositivo |
-| **Registros** | Diagnósticos sin secretos | Los niveles detallados de `Registro` y el interceptor BASIC se usan en depuración. En publicación, los errores propios guardan el tipo de excepción y `RESILIENCIA` guarda el resultado de la comprobación. Repetir logcat en el recorrido del paquete e indicar variante y filtros |
+| **Pantalla** (recientes y capturas) | Protección en ambas apps | El socio usa `VentanaSegura()` en pase, historial, detalle, perfil y alta. El torno la usa en escáner, veredicto y registro. Se confirmó por ADB que el escáner y el registro mantienen `FLAG_SECURE` en Android 12. En la revisión independiente (API 37), la captura de la pantalla del pase sale 100 % negra, la miniatura de recientes sale en blanco y la captura del escáner del torno también sale negra. Sigue siendo posible fotografiar la pantalla con otro dispositivo |
+| **Registros** | Diagnósticos sin secretos | Los niveles detallados de `Registro` y el interceptor BASIC se usan en depuración. En publicación, los errores propios guardan el tipo de excepción y `RESILIENCIA` guarda el resultado de la comprobación. En la revisión independiente, el logcat completo del recorrido con el APK de publicación no tiene **ninguna** línea de `okhttp` ni de las etiquetas propias de red (`Repositorio`); en el `dex` de publicación no aparecen `HttpLoggingInterceptor` ni las llamadas de depuración (R8 las elimina) |
 | **Copias de seguridad** | Cerrada en los dos canales | `allowBackup="false"` cierra la copia en la nube; la **transferencia entre terminales** la cierra la sección `<device-transfer>` de `data_extraction_rules.xml` (Android 12+), que excluye `sharedpref`, `database`, `file`, `root` y `external`; `backup_rules.xml` hace lo mismo para Android 11. Declarado y verificado en el manifiesto del artefacto; **no verificado mediante una restauración real**. Además, aunque algo viajara, iría cifrado con claves que no salen del móvil |
 | **Portapapeles** | No aplica | La app **no escribe** en el portapapeles: `grep -rnE "Clipboard\|setPrimaryClip\|SelectionContainer\|Composable"` devuelve decenas de `Composable` (control positivo) y ninguna de las otras. Como no hay `SelectionContainer`, el usuario tampoco puede seleccionar y copiar textos de la app |
 | **Notificaciones** | No aplica | Ni la app ni el torno emiten notificaciones (no hay `NotificationManager` ni `NotificationCompat` en el código) |
@@ -251,11 +266,11 @@ No hay componentes que reenvíen Intents ni `PendingIntent` propios. La acción 
 
 R8 activo en **los dos módulos de aplicación** (`optimization { enable = true }`, sin `packageScope`), con las reglas por omisión de la plataforma y las nuestras en `app/src/main/keepRules/reglas.keep`, cada una con su motivo.
 
-Referencia de una compilación anterior del socio. Los tamaños se vuelven a medir sobre los APK que se entreguen.
+Medidas del socio. El tamaño reducido se ha medido sobre el código del paquete (APK de publicación sin firmar del commit `98bd5a0`: 4 911 512 B; la firma añade unos pocos KB). La columna sin reducir y los recuentos de clases son de una compilación anterior de referencia, con el mismo conjunto de dependencias.
 
 | Medida | Sin reducir | Reducido |
 |---|---|---|
-| Tamaño del APK | 57,9 MB (57 895 666 B) | 4,9 MB (4 915 568 B) |
+| Tamaño del APK | 57,9 MB (57 895 666 B) | 4,9 MB (4 911 512 B) |
 | Clases tras decompilar con jadx | 22 858 | 4 339 |
 | Reglas aplicadas (`configuration.txt`) | — | 182 directivas, de las que 4 son nuestras |
 
@@ -273,7 +288,7 @@ Referencia de una compilación anterior del socio. Los tamaños se vuelven a med
 
 - **Qué hace.** Al arrancar, `Resiliencia.comprobar()` compara el SHA-256 del certificado de firma instalado con el esperado. En publicación, si no coincide, se impide vincular un móvil. En depuración se registra el resultado sin bloquear el recorrido del laboratorio.
 - **Contra quién y con qué límite.** Dificulta distribuir una copia modificada que espere vincularse como la app del grupo. La comprobación ocurre en el cliente y el servidor carece de atestación. La clave de un socio existente se conserva en su Keystore. Un APK de publicación puede haber enviado el login antes de denegar la vinculación.
-- **Qué se observó.** Las notas de la prueba anterior registran «Firma correcta» en la compilación de referencia y un aviso de firma distinta al usar otra firma. Para la parte funcional se usaron copias de laboratorio con su CA de confianza añadida. La manipulación se estimó en **8–18 segundos de proceso mecánico** una vez identificada la comprobación. Son medidas históricas de esas copias. Para el paquete final, verificar `apksigner` y el arranque en el APK oficial, y documentar por separado cualquier prueba efectuada con una copia de laboratorio.
+- **Qué se observó.** Las notas de la prueba anterior registran «Firma correcta» en la compilación de referencia y un aviso de firma distinta al usar otra firma. Para la parte funcional se usaron copias de laboratorio con su CA de confianza añadida. La manipulación se estimó en **8–18 segundos de proceso mecánico** una vez identificada la comprobación, medidos sobre esas copias. En la revisión independiente, la variante de depuración registró «FIRMA DISTINTA» (firmada con la clave de depuración) y el APK de publicación firmado con una clave de prueba registró «FIRMA DISTINTA DE LA ESPERADA»: la medida detecta una firma ajena también en publicación. El APK entregado, firmado con la clave del grupo, arranca y supera la comprobación.
 - **Coste residual.** El APK anuncia el resultado y, si difiere, las huellas de los certificados. La comparación puede modificarse junto con el resto del cliente.
 
 ### 4.7 Inventario de dependencias
@@ -295,18 +310,18 @@ Las versiones directas de Android están en el [catálogo Gradle](../gradle/libs
 
 | Punto | Estado | Justificación o riesgo asumido |
 |---|---|---|
-| El artefacto se firma con la clave del grupo | Pendiente en el paquete final | Comprobar con `apksigner` y cotejar el certificado esperado (4.1) |
-| El artefacto publicado omite `android:debuggable` | Verificado en compilación `release` | No aparece en el manifiesto compilado. Repetir `run-as` con el APK definitivo instalado |
+| El artefacto se firma con la clave del grupo | Cumplido | `apksigner verify --print-certs` muestra el certificado del grupo, con el SHA-256 de 4.1 |
+| El artefacto publicado omite `android:debuggable` | Cumplido | No aparece en el manifiesto compilado, y con el APK de publicación instalado `run-as` responde «package not debuggable» (2.5) |
 | El artefacto publicado no lleva anclas de confianza de laboratorio | Cumplido | La CA del laboratorio sólo está en `src/debug/` (`debug-overrides`); el artefacto no tiene `debug-overrides` ni recursos `raw/`. Por eso no conecta con el backend de prácticas: el funcionamiento se prueba con la variante de depuración (3.1) |
 | Ningún componente innecesario está exportado | Cumplido | 2 exportados: `MainActivity` (lanzador y enlace) y `ProfileInstallReceiver` (protegido por `DUMP`) (4.2) |
 | Cada permiso tiene justificación en una frase | Cumplido | Tabla de 4.2, incluidos los que añaden las dependencias; `USE_FINGERPRINT` se retiró por no usarse |
 | El manifiesto fusionado del artefacto se ha revisado entero | Cumplido | `aapt2 dump xmltree` y `manifest-merger-release-report.txt`, con el origen de cada elemento ajeno (4.2) |
-| Las entradas por Intent y enlace profundo se validan y se han probado con datos anómalos | Prueba anterior documentada | Seis entradas y ningún cierre inesperado. Registrar la variante y el hash al repetir la comprobación con el paquete (4.3) |
+| Las entradas por Intent y enlace profundo se validan y se han probado con datos anómalos | Cumplido | Seis entradas en dos rondas, con y sin sesión, y ningún cierre inesperado (4.3) |
 | Ningún componente reenvía Intents sin comprobar destino | No aplica | La acción de ajustes apunta a la propia app y no usa datos del enlace externo (4.3) |
 | Los testigos de acción son inmutables y con destino explícito | No aplica | La app no crea `PendingIntent` (no hay notificaciones, alarmas ni widgets) |
 | Las copias de seguridad están controladas, en las dos versiones de las reglas | Cumplido | `allowBackup=false` + `cloud-backup` y `device-transfer` en `data_extraction_rules.xml` + `backup_rules.xml`. Verificado en el manifiesto del artefacto, no con una restauración real (4.4) |
-| No hay registros con información sensible en la versión publicada | Control revisado en código | Interceptor BASIC en depuración, tipo de error y diagnóstico de firma en publicación. Repetir logcat e indicar variante (4.4, 4.6) |
-| Las pantallas sensibles no aparecen en la vista de recientes | Aplicado a ambas apps | `VentanaSegura()` en pantallas sensibles del socio y del torno. Verificar recientes y capturas con los APK del paquete (4.4) |
+| No hay registros con información sensible en la versión publicada | Cumplido | Interceptor BASIC sólo en depuración; en publicación, sólo el tipo de error y el diagnóstico de firma. Logcat del APK de publicación sin líneas de red (4.4, 4.6) |
+| Las pantallas sensibles no aparecen en la vista de recientes | Cumplido | `VentanaSegura()` en pantallas sensibles del socio y del torno. Miniatura en blanco y capturas en negro (4.4) |
 | El portapapeles y las notificaciones se han revisado, aunque sea para declarar que no aplican | Cumplido (no aplican) | Búsqueda con control positivo; ni portapapeles ni `SelectionContainer` ni notificaciones (4.4) |
 | Las dependencias tienen versión fija y están inventariadas | Verificado para Android | Catálogo con versiones fijas y consulta del árbol resuelto en 4.7. El backend fija `cryptography` en `requirements.txt` |
 | La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | R8 en los dos módulos. Reglas justificadas en `reglas.keep` y medidas de referencia del socio en 4.5 |
@@ -329,7 +344,7 @@ Lo que decidimos no proteger, o proteger sólo en parte, y por qué. Un hallazgo
 9. **El bloqueo por intentos permite bloquear la cuenta de otro.** Cinco contraseñas mal bloquean la cuenta 5 minutos también para su dueño, así que quien conozca un usuario y llegue al backend puede impedirle entrar (y vincular un móvil nuevo) repitiéndolo. Lo aceptamos frente a la alternativa de no limitar los intentos; un sistema real limitaría también por origen o retrasaría en lugar de bloquear. Las sesiones ya abiertas no se ven afectadas.
 10. **Autorización en el servidor: corregida, no auditada.** Cerramos el IDOR de `/api/elementos/{id}`, exigimos el rol en las rutas del personal, quitamos la escritura de `/api/elementos`, igualamos las respuestas del inicio de sesión y añadimos bloqueo tras 5 fallos y tokens aleatorios que caducan y se revocan. **Quién puede escribir qué:** sólo el socio puede registrar *su* clave (`/api/dispositivo` exige rol socio y escribe en su propia entrada); sólo el personal puede validar pases (`/api/pases/validar`), y la entrada que se apunta va al historial del socio *cuya firma se ha verificado*, no al que diga el torno. No hemos pasado una auditoría externa sobre el servidor.
 11. **Lo que la ofuscación no oculta**: la superficie (manifiesto), las cadenas (dirección, rutas, alias, etiqueta y resumen de la medida de resiliencia) y la estructura del modelo de datos (4.5).
-12. **La medida de resiliencia se elude** en minutos (4.6) y anuncia su existencia en el registro.
+12. **La medida de resiliencia se elude** en segundos una vez localizada (8–18 s medidos, 4.6) y anuncia su existencia en el registro.
 13. **El artefacto publicado no conecta con el backend de prácticas** (3.1): sin un certificado de una CA pública no hay otra forma de no llevar anclas de laboratorio. El grupo auditor prueba el funcionamiento con la variante de depuración, que sí las lleva y además es depurable. Y el `pin-set` caduca el 31/12/2027.
 14. **`ACCESS_NETWORK_STATE`** viene de una dependencia que no elegimos (`media3-common`, por CameraX) y se deja (4.2).
 15. **Fugas que no aplican**: portapapeles y notificaciones (4.4).
