@@ -2,7 +2,7 @@
 
 **Grupo K · Bloque III**
 
-**Código del paquete:** etiqueta `bloque-3` (los APK se compilaron del commit `6880be9`; lo posterior sólo toca documentación) · **SHA-256 de `gymit-socio-3.0.apk`:** `b6b48c918e355368ac3ee5368b986ae2a4b4c90dc5e9c2763360daaaad599bd6`
+**Código del paquete:** etiqueta `bloque-3` (si ya teníais una anterior, `git fetch --tags --force`; los APK se compilaron del commit `6880be9`; lo posterior sólo toca documentación) · **SHA-256 de `gymit-socio-3.0.apk`:** `b6b48c918e355368ac3ee5368b986ae2a4b4c90dc5e9c2763360daaaad599bd6`
 
 ## 1. Comprobar el paquete
 
