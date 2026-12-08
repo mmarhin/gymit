@@ -259,6 +259,7 @@ private fun VistaCamara(onLeido: (String) -> Unit, modifier: Modifier) {
         PreviewView(contexto).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
     }
     val alLeer by rememberUpdatedState(onLeido)
+    var errorCamara by remember(propietario) { mutableStateOf(false) }
 
     DisposableEffect(propietario) {
         // Un hilo por efecto: si el efecto se repite, el nuevo no hereda uno ya apagado
@@ -269,14 +270,18 @@ private fun VistaCamara(onLeido: (String) -> Unit, modifier: Modifier) {
         futuro.addListener({
             // La cámara puede llegar cuando ya se ha salido de la pantalla
             if (cerrado) return@addListener
-            proveedor = futuro.get().also {
+            try {
+                val camara = futuro.get()
                 val previa = Preview.Builder().build().apply { setSurfaceProvider(vista.surfaceProvider) }
                 val analisis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
                     .apply { setAnalyzer(hilo, LectorQr { texto -> alLeer(texto) }) }
-                it.unbindAll()
-                it.bindToLifecycle(propietario, CameraSelector.DEFAULT_BACK_CAMERA, previa, analisis)
+                camara.unbindAll()
+                camara.bindToLifecycle(propietario, CameraSelector.DEFAULT_BACK_CAMERA, previa, analisis)
+                proveedor = camara
+            } catch (_: Exception) {
+                errorCamara = true
             }
         }, ContextCompat.getMainExecutor(contexto))
         onDispose {
@@ -285,7 +290,17 @@ private fun VistaCamara(onLeido: (String) -> Unit, modifier: Modifier) {
             hilo.shutdown()
         }
     }
-    AndroidView(factory = { vista }, modifier = modifier)
+    if (errorCamara) {
+        Box(modifier.padding(32.dp), contentAlignment = Alignment.Center) {
+            Text(
+                "No se puede abrir la cámara trasera. El registro de accesos sigue disponible.",
+                color = Color.White,
+                textAlign = TextAlign.Center
+            )
+        }
+    } else {
+        AndroidView(factory = { vista }, modifier = modifier)
+    }
 }
 
 /* ----------------------------- Veredicto ----------------------------- */
