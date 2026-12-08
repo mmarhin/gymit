@@ -19,7 +19,7 @@
 
 Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el torno un código QR que cambia cada 30 segundos y que está **firmado con una clave del Android Keystore de su móvil**, que sólo firma tras su huella. La app del torno no decide: manda el código al servidor, que comprueba la firma con la clave pública que el móvil registró al iniciar sesión, la caducidad y que el código no se haya usado, y apunta la entrada en el historial del socio. La app incluye también el alta del socio con un selfie en directo y el historial de sus entradas. El dato más sensible es la credencial de acceso, la clave privada con la que el móvil firma los QR: quien la obtenga puede entrar en el gimnasio haciéndose pasar por el socio.
 
-**Estado: preparación de la entrega del Bloque III en `feat/bloque-3`.** La nota de puesta en marcha identifica el commit y el hash del APK cuando se cierra el paquete.
+**Estado: entrega del Bloque III cerrada en la etiqueta `bloque-3`** (también en `main` y `feat/bloque-3`). La nota de puesta en marcha da el commit de los APK y el SHA-256 del APK firmado.
 
 - [Documento de diseño de seguridad](docs/DISENO_SEGURIDAD.md): los cinco apartados y la lista de verificación.
 - [Memoria del Bloque III](docs/MEMORIA_BLOQUE3.md): descripción detallada de la app y los documentos de grupo de P3.1, P3.2 y P3.3.
