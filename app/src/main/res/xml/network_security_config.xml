@@ -27,9 +27,9 @@
         <domain includeSubdomains="false">localhost</domain>
         <pin-set expiration="2027-12-31">
             <!-- ACTUAL: backend/certs/servidor.key -->
-            <pin digest="SHA-256">47fUQ4DfjzemKRdZDyCEgMGGdaFMcNMD8wQ1Q+Nm5sk=</pin>
+            <pin digest="SHA-256">cbkr6T7yMpcTaKpbYReVeBTwvYrsjEOeWk9ywoD0nJk=</pin>
             <!-- RESERVA: backend/certs/reserva.key (no se usa hasta la rotación) -->
-            <pin digest="SHA-256">dNxN1aIabrdn4apMtslMfFg67+Ab60SuG90KFASLWjM=</pin>
+            <pin digest="SHA-256">53py48jVL3uXfEn45x4WPgoXeFXGChylMhJExVoVMdg=</pin>
         </pin-set>
     </domain-config>
 </network-security-config>

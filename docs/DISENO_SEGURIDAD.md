@@ -155,8 +155,8 @@ El backend sólo sirve por TLS 1.2 o superior. Sin certificado no arranca: no ex
 
 | Pin | Clave | Estado |
 |---|---|---|
-| `47fUQ4DfjzemKRdZDyCEgMGGdaFMcNMD8wQ1Q+Nm5sk=` | `backend/certs/servidor.key` | ACTUAL verificado con `servidor.pem` |
-| `dNxN1aIabrdn4apMtslMfFg67+Ab60SuG90KFASLWjM=` | `backend/certs/reserva.key` | RESERVA verificada con la clave bajo custodia |
+| `cbkr6T7yMpcTaKpbYReVeBTwvYrsjEOeWk9ywoD0nJk=` | `backend/certs/servidor.key` | ACTUAL verificado con `servidor.pem` |
+| `53py48jVL3uXfEn45x4WPgoXeFXGChylMhJExVoVMdg=` | `backend/certs/reserva.key` | RESERVA verificada con la clave bajo custodia |
 
 El certificado de `backend/certs/` que se entrega lleva la clave del pin ACTUAL. Se puede comprobar calculando el SPKI de `servidor.pem` como indica `backend/LEEME.md` (apartado «Certificados»). La clave de reserva no se entrega: está bajo custodia (4.1).
 
@@ -304,7 +304,7 @@ Las versiones directas de Android están en el [catálogo Gradle](../gradle/libs
 | AndroidX Core y ProfileInstaller | Permiso de receptores dinámicos y receptor protegido por `DUMP` |
 | Media3, transitiva de CameraX | Declara `ACCESS_NETWORK_STATE` |
 | Compose y Material 3 | Interfaz de ambos APK |
-| `cryptography` (backend Python) | Verificación de firmas EC. Versión fija en `backend/requirements.txt` (`cryptography==51.0.1`, la probada con el backend) |
+| `cryptography` (backend Python) | Verificación de firmas EC. Versión fija (`cryptography==51.0.1`, la probada con el backend) en `backend/pyproject.toml`; el árbol completo (`cffi`, `pycparser` y, sólo con Python 3.10, `typing-extensions`) queda fijado con hashes en `uv.lock` |
 
 ### 4.8 Lista de verificación
 
@@ -323,7 +323,7 @@ Las versiones directas de Android están en el [catálogo Gradle](../gradle/libs
 | No hay registros con información sensible en la versión publicada | Cumplido | Interceptor BASIC sólo en depuración; en publicación, sólo el tipo de error y el diagnóstico de firma. Logcat del APK de publicación sin líneas de red (4.4, 4.6) |
 | Las pantallas sensibles no aparecen en la vista de recientes | Cumplido | `VentanaSegura()` en pantallas sensibles del socio y del torno. Miniatura en blanco y capturas en negro (4.4) |
 | El portapapeles y las notificaciones se han revisado, aunque sea para declarar que no aplican | Cumplido (no aplican) | Búsqueda con control positivo; ni portapapeles ni `SelectionContainer` ni notificaciones (4.4) |
-| Las dependencias tienen versión fija y están inventariadas | Verificado para Android | Catálogo con versiones fijas y consulta del árbol resuelto en 4.7. El backend fija `cryptography` en `requirements.txt` |
+| Las dependencias tienen versión fija y están inventariadas | Verificado (Android y backend) | Catálogo con versiones fijas y consulta del árbol resuelto en 4.7. El backend fija `cryptography` y sus dependencias, con hashes, en `uv.lock` |
 | La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | R8 en los dos módulos. Reglas justificadas en `reglas.keep` y medidas de referencia del socio en 4.5 |
 | La medida de resiliencia está documentada con su límite y con el tiempo medido | Documentada | Comprobación de firma, límite y tiempos de las copias de laboratorio (4.6) |
 
