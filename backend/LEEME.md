@@ -44,6 +44,8 @@ Antes de preparar los APK, comparad el pin actual configurado con el resumen que
 openssl x509 -in certs/servidor.pem -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl enc -base64
 ```
 
+En Windows, ejecutad `generar_certificado.sh` desde Git Bash o WSL (necesita `openssl`). El guion fija `MSYS_NO_PATHCONV=1` para que Git Bash no convierta el `-subj` de openssl en una ruta. Si una ejecución anterior dejó `certs/ca.key` sin `certs/ca.pem`, el guion se para y lo explica.
+
 `generar_certificado.sh` reutiliza las claves que ya existen: renovar el certificado no cambia los pines. La rotación está explicada en `docs/DISENO_SEGURIDAD.md`, apartado 3.4.
 
 ## Lo que sigue siendo docente
