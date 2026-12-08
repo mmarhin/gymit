@@ -166,9 +166,10 @@ class SesionLocal(contexto: Context) {
     }
 
     /**
-     * Termina de abrir. Devuelve false si los datos ya no se pueden recuperar
-     * (paquete alterado, o clave invalidada por una huella nueva) y en ese caso
-     * los descarta: no hay nada que reintentar.
+     * Termina de abrir. Devuelve false si no se ha podido. Sólo descarta los
+     * datos si ya no se pueden recuperar (paquete alterado o malformado, clave
+     * invalidada por una huella nueva); un fallo pasajero del Keystore no
+     * borra nada y la puerta deja reintentar (DISENO_SEGURIDAD.md, 2.3).
      */
     fun completarApertura(cifrador: Cipher): Boolean {
         val paquete = preferencias.getString(CLAVE_DATOS, null) ?: return false
@@ -179,8 +180,12 @@ class SesionLocal(contexto: Context) {
             _estado.value = Estado.ABIERTA
             true
         } catch (e: Exception) {
-            Registro.w("SesionLocal", "Sesión irrecuperable: ${e.javaClass.simpleName}")
-            descartarSesionIrrecuperable()
+            if (Cripto.esIrrecuperable(e)) {
+                Registro.w("SesionLocal", "Sesión irrecuperable: ${e.javaClass.simpleName}")
+                descartarSesionIrrecuperable()
+            } else {
+                Registro.w("SesionLocal", "No se ha podido abrir: ${e.javaClass.simpleName}")
+            }
             false
         }
     }

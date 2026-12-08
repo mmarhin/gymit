@@ -20,8 +20,9 @@ import retrofit2.http.*
    router la cambiaba).
 
    La política de red NO está aquí: está en res/xml/network_security_config.xml
-   (tráfico en claro prohibido, confianza sólo en la CA del grupo para
-   localhost, y anclaje de la clave del servidor con una clave de reserva).
+   (tráfico en claro prohibido, sólo las CA del sistema en publicación, la CA
+   del laboratorio sólo en depuración (debug-overrides), y anclaje de la clave
+   del servidor con una clave de reserva).
    Es declarativa a propósito: la aplica el sistema a cualquier conexión de la
    app, la hayamos escrito nosotros o una biblioteca. No hay CertificatePinner
    de OkHttp: un segundo anclaje en código sería otro sitio que mantener, y si
