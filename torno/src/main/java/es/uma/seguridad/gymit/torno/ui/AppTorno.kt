@@ -70,6 +70,7 @@ import es.uma.seguridad.gymit.torno.datos.Resultado
 import es.uma.seguridad.gymit.torno.datos.Veredicto
 import es.uma.seguridad.gymit.ui.LogoGymit
 import es.uma.seguridad.gymit.ui.PantallaAccesoMarca
+import es.uma.seguridad.gymit.ui.VentanaSegura
 import es.uma.seguridad.gymit.ui.buscarActividad
 import es.uma.seguridad.gymit.ui.marcoEscaneo
 import es.uma.seguridad.gymit.ui.theme.GymitTema
@@ -99,6 +100,7 @@ fun AppTorno(vistaModelo: VistaModeloTorno) {
                 PantallaAccesoPersonal(estado.cargando, estado.error, vistaModelo::entrar)
             }
             Pantalla.Escaner -> {
+                VentanaSegura()
                 val lectura by vistaModelo.lectura.collectAsState()
                 PantallaEscaner(
                     personal = vistaModelo.personal,
@@ -110,6 +112,7 @@ fun AppTorno(vistaModelo: VistaModeloTorno) {
                 )
             }
             Pantalla.Registro -> {
+                VentanaSegura()
                 val registro by vistaModelo.registro.collectAsState()
                 BackHandler(onBack = vistaModelo::volverAlEscaner)
                 PantallaRegistro(registro, vistaModelo::cargarRegistro, vistaModelo::volverAlEscaner)

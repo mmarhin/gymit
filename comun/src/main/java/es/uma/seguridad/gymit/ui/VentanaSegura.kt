@@ -1,14 +1,11 @@
 package es.uma.seguridad.gymit.ui
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.view.Window
 import android.view.WindowManager
-import java.util.WeakHashMap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
+import java.util.WeakHashMap
 
 /* ==========================================================================
    VENTANA SEGURA, SÓLO DONDE HACE FALTA (P3.3, paso 5a)
@@ -19,12 +16,12 @@ import androidx.compose.ui.platform.LocalContext
 
    En el Bloque II la marca estaba puesta en MainActivity para TODA la ventana.
    Se quitó de ahí: también impide al socio hacer sus propias capturas, y se
-   pone donde hay algo que ocultar. En Gymit eso es todo salvo el acceso y la
-   puerta de la huella:
+   pone donde se muestran datos:
      - Pase: el QR es la credencial de entrada (aunque caduque en 30 s).
      - Historial y detalle: a qué hora entra y sale el socio.
      - Perfil: DNI, correo y selfie.
      - Alta: la vista previa de la cámara frontal.
+     - Torno: la cámara, el veredicto con el nombre del socio y el registro.
 
    Lleva un contador POR VENTANA porque en la transición entre dos pantallas
    seguras las dos están compuestas a la vez: si la que sale quitara la marca,
@@ -54,10 +51,4 @@ fun VentanaSegura() {
             }
         }
     }
-}
-
-private tailrec fun Context.buscarActividad(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.buscarActividad()
-    else -> null
 }
