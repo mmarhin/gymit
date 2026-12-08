@@ -4,10 +4,9 @@
     (src/main/res/xml/network_security_config.xml) más UNA excepción de
     desarrollo: la CA del laboratorio del grupo, en debug-overrides.
 
-    Las anclas de debug-overrides sólo se aplican en una app depurable. El
-    anclaje de la clave se sigue comprobando (el backend de prácticas usa la
-    clave anclada), así que esta variante prueba el canal completo. Sirve para
-    probar el funcionamiento; se audita la de publicación.
+    La CA del laboratorio sólo se acepta en una app depurable.
+    overridePins="false" conserva el anclaje cuando se usa esta CA.
+    El APK de publicación usa las CA del sistema y los mismos pines.
 -->
 <network-security-config>
     <base-config cleartextTrafficPermitted="false">
@@ -20,15 +19,15 @@
         <domain includeSubdomains="false">localhost</domain>
         <pin-set expiration="2027-12-31">
             <!-- ACTUAL: backend/certs/servidor.key -->
-            <pin digest="SHA-256">cbkr6T7yMpcTaKpbYReVeBTwvYrsjEOeWk9ywoD0nJk=</pin>
+            <pin digest="SHA-256">47fUQ4DfjzemKRdZDyCEgMGGdaFMcNMD8wQ1Q+Nm5sk=</pin>
             <!-- RESERVA: backend/certs/reserva.key (no se usa hasta la rotación) -->
-            <pin digest="SHA-256">53py48jVL3uXfEn45x4WPgoXeFXGChylMhJExVoVMdg=</pin>
+            <pin digest="SHA-256">dNxN1aIabrdn4apMtslMfFg67+Ab60SuG90KFASLWjM=</pin>
         </pin-set>
     </domain-config>
 
     <debug-overrides>
         <trust-anchors>
-            <certificates src="@raw/ca_gymit" />
+            <certificates src="@raw/ca_gymit" overridePins="false" />
         </trust-anchors>
     </debug-overrides>
 </network-security-config>
