@@ -36,7 +36,13 @@ Variables opcionales: `PUERTO` (8443), `CERT` y `CLAVE` (rutas al certificado y 
 
 ## Certificados
 
-`certs/` contiene la CA del grupo (`ca.pem`), el certificado del servidor (`servidor.pem`) y su clave (`servidor.key`). La app ancla la clave pública de `servidor.key` (y la de `reserva.key`, que se guarda aparte), así que **hay que usar estos ficheros**: un certificado nuevo con otra clave no pasa el anclaje. `ca.key` y `reserva.key` no se entregan.
+Usad el `certs/` del paquete. Incluye la CA pública del laboratorio (`ca.pem`), el certificado de `localhost` (`servidor.pem`) y la clave del servidor de laboratorio (`servidor.key`). La CA debe coincidir con la incluida en los APK de prueba. La CA está en `debug-overrides` y `overridePins="false"` mantiene el anclaje en depuración. El APK de publicación exige una CA del sistema y comprueba los pines de las claves actual y de reserva. `ca.key` y `reserva.key` se quedan bajo custodia del grupo.
+
+Antes de preparar los APK, comparad el pin actual configurado con el resumen que da el certificado del servidor:
+
+```bash
+openssl x509 -in certs/servidor.pem -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl enc -base64
+```
 
 `generar_certificado.sh` reutiliza las claves que ya existen: renovar el certificado no cambia los pines. La rotación está explicada en `docs/DISENO_SEGURIDAD.md`, apartado 3.4.
 

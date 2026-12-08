@@ -19,7 +19,7 @@
 
 Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el torno un código QR que cambia cada 30 segundos y que está **firmado con una clave del Android Keystore de su móvil**, que sólo firma tras su huella. La app del torno no decide: manda el código al servidor, que comprueba la firma con la clave pública que el móvil registró al iniciar sesión, la caducidad y que el código no se haya usado, y apunta la entrada en el historial del socio. La app incluye también el alta del socio con un selfie en directo y el historial de sus entradas. El dato más sensible es la credencial de acceso, la clave privada con la que el móvil firma los QR: quien la obtenga puede entrar en el gimnasio haciéndose pasar por el socio.
 
-**Estado: cierre del Bloque III** (etiqueta `bloque-3`). Documentación:
+**Estado: preparación de la entrega del Bloque III en `feat/bloque-3`.** La nota de puesta en marcha identifica el commit y el hash del APK cuando se cierra el paquete.
 
 - [Documento de diseño de seguridad](docs/DISENO_SEGURIDAD.md): los cinco apartados y la lista de verificación.
 - [Memoria del Bloque III](docs/MEMORIA_BLOQUE3.md): descripción detallada de la app y los documentos de grupo de P3.1, P3.2 y P3.3.
@@ -33,7 +33,7 @@ Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el tor
 | Autenticación de usuario | Usuario y contraseña contra el backend (TLS) y huella (BiometricPrompt, `BIOMETRIC_STRONG`) para abrir la sesión cifrada y desbloquear el pase. Al iniciar sesión el móvil genera su clave de firma y la registra en el servidor: la cuenta queda vinculada a ese móvil. | Iván Mora |
 | Almacenamiento local de datos sensibles | La clave privada que firma los pases vive en el Android Keystore, no exportable y ligada a la huella. La sesión, el selfie y el historial local se guardan cifrados con AES-256-GCM y claves del Keystore. | Alberto Bartolomé |
 | Llamada a una API remota | Backend del grupo (el de la asignatura ampliado) sólo por HTTPS, con anclaje de la clave del servidor. Valida los pases en el servidor y comprueba la autorización (cada socio sólo ve lo suyo; las rutas del torno exigen rol de personal). | Mario Marín |
-| Permiso peligroso justificado | `CAMERA`, usada con CameraX para hacer el selfie en directo durante el alta. Permite comprobar en el torno que quien entra es el titular, y no se acepta una foto subida desde la galería. | Alberto Neumann |
+| Permiso peligroso justificado | `CAMERA`, usada con CameraX para hacer el selfie en directo durante el alta. El selfie se cifra y se muestra en el móvil del socio. El torno muestra el nombre devuelto por el servidor. | Alberto Neumann |
 
 ## Convenciones del equipo
 
@@ -44,7 +44,7 @@ Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el tor
 | `targetSdk` | 37 (Android 17) |
 | Responsables | Los de la tabla de requisitos técnicos mínimos |
 
-**Justificación del `targetSdk`.** Declaramos la API 37 porque es la versión estable más reciente de Android. Con ella el sistema aplica a la aplicación todas las restricciones de seguridad y privacidad vigentes, porque muchas sólo se activan si la app las declara como objetivo. Además supera el mínimo que Google Play exige hoy a las aplicaciones nuevas (API 36). Un `targetSdk` más bajo dejaría activos comportamientos heredados que en una auditoría contarían como hallazgo.
+**Justificación del `targetSdk`.** Con la API 37 se activan los cambios de seguridad y privacidad de Android asociados a ese nivel objetivo.
 
 **Ramas y revisión.**
 - `main` es la rama estable y siempre compila. No se hace push directo a `main`.
@@ -54,36 +54,38 @@ Gymit es el carné digital del gimnasio: para entrar, el socio enseña en el tor
 
 ## Cómo compilar y ejecutar
 
-Hace falta Android Studio con el SDK y un JDK 17 o superior (el de Android Studio sirve), y Python 3.10+ para el backend.
+Para compilar se necesita Android Studio con SDK 37 y JDK 17 o superior. El backend usa Python 3.10+. Para instalar los APK ya compilados del paquete, seguid la [nota de puesta en marcha](docs/PUESTA_EN_MARCHA.md).
 
-1. **Compilar.**
-
-   ```bash
-   git clone git@github.com:mmarhin/gymit.git && cd gymit
-   ./gradlew assembleDebug            # depuración
-   ./gradlew assembleRelease          # publicación: sale firmada sólo si están claves.properties y claves-grupo.jks
-   ```
-
-   La clave del grupo **no** está en el repositorio ni debe estarlo (ver la custodia en el documento de diseño, 4.1). Sin ella, `assembleRelease` genera los APK sin firmar.
-
-2. **Arrancar el backend del grupo** (está en `backend/`, sólo HTTPS):
+1. **Clonar la rama de trabajo y preparar el backend.**
 
    ```bash
-   cd backend && pip install -r requirements.txt
-   ./generar_certificado.sh           # sólo si no tienes certs/; ver backend/LEEME.md
-   python3 servidor.py                # https://127.0.0.1:8443
+   git clone --branch feat/bloque-3 git@github.com:mmarhin/gymit.git
+   cd gymit
+   cd backend
+   python3 -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
    ```
 
-   Si generas certificados nuevos, la CA y los pines cambian: hay que copiar `certs/ca.pem` a `app/src/debug/res/raw/ca_gymit.crt` y `torno/src/debug/res/raw/ca_gymit.crt` y poner los dos pines que imprime el guion en los cuatro `network_security_config.xml` (main y debug de cada app).
+   Usad los certificados del paquete o generad un juego de desarrollo propio con `./generar_certificado.sh`. Si cambia la CA, copiad `certs/ca.pem` a `app/src/debug/res/raw/ca_gymit.crt` y `torno/src/debug/res/raw/ca_gymit.crt`. Si cambian las claves ancladas, actualizad los dos pines en los cuatro `network_security_config.xml` de `main` y `debug`. Hacedlo antes de compilar. Arrancad desde `backend/` con `.venv/bin/python servidor.py`.
 
-3. **Llevar el puerto al dispositivo e instalar.** La app apunta a `https://localhost:8443/`:
+2. **Compilar desde la raíz de Gymit en otra terminal.**
 
    ```bash
-   adb reverse tcp:8443 tcp:8443
-   ./gradlew installDebug             # instala la app del socio y la del torno
+   ./gradlew :app:assembleDebug :torno:assembleDebug
+   ./gradlew :app:assembleRelease :torno:assembleRelease
    ```
 
-   El móvil o emulador necesita bloqueo de pantalla y una huella registrada.
+   En Windows, usad `gradlew.bat`. Las claves del grupo se custodian fuera del repositorio. Sin `claves.properties` y el almacén que indica, los dos APK de publicación salen sin firmar.
+
+3. **Instalar en un dispositivo de prueba.**
+
+   ```bash
+   adb devices
+   adb -s SERIAL reverse tcp:8443 tcp:8443
+   adb -s SERIAL install app/build/outputs/apk/debug/app-debug.apk
+   ```
+
+   En el torno repetid el túnel con su serial e instalad `torno/build/outputs/apk/debug/torno-debug.apk`. El dispositivo del socio necesita bloqueo de pantalla y una huella registrada.
 
 ## Reconocimiento de una aplicación real (apartado 5.4)
 

@@ -2,7 +2,7 @@
 
 **Grupo K · GymIt** — Seguridad en Entornos Móviles · ETSII · UMA · curso 2026-27.
 
-Este documento define los colores de la aplicación: de dónde salen, qué papel tiene cada uno y qué contraste se ha medido. El código está en `app/src/main/java/es/uma/seguridad/gymit/ui/theme/` (`Color.kt` tiene las escalas y `Theme.kt` asigna los papeles).
+Este documento define los colores de la aplicación: de dónde salen, qué papel tiene cada uno y qué contraste se ha medido. El código está en `comun/src/main/java/es/uma/seguridad/gymit/ui/theme/` (`Color.kt` tiene las escalas y `Theme.kt` asigna los papeles).
 
 ## 1. Idea
 
