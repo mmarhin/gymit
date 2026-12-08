@@ -49,6 +49,18 @@ class SesionLocal(contexto: Context) {
     )
     val estado: StateFlow<Estado> = _estado.asStateFlow()
 
+    /** Retira los campos en claro del Bloque II sin tocar el paquete cifrado actual. */
+    internal fun borrarPreferenciasHeredadas() {
+        val camposHeredados = listOf("token", "usuario", "nombre", "rol")
+        if (camposHeredados.none(preferencias::contains)) return
+
+        val editor = preferencias.edit()
+        camposHeredados.forEach { editor.remove(it) }
+        if (!editor.commit()) {
+            Registro.w("SesionLocal", "No se pudieron retirar las preferencias antiguas")
+        }
+    }
+
     private class Datos(val token: String, val usuario: String, val nombre: String, val rol: String)
 
     @Volatile

@@ -39,11 +39,16 @@ object Dependencias {
         if (repositorioCreado != null) return
         val app = contexto.applicationContext
         val sesion = SesionLocal(app)
+        val selfies = AlmacenSelfie(app)
+        segundoPlano.launch {
+            sesion.borrarPreferenciasHeredadas()
+            selfies.borrarJpegHeredados()
+        }
         val repositorio = Repositorio(
             api = ClienteRed.crear(),
             sesion = sesion,
             dao = BaseDatos.obtener(app).entradaDao(),
-            selfies = AlmacenSelfie(app),
+            selfies = selfies,
             huellaDisponible = {
                 BiometricManager.from(app).canAuthenticate(BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
             }

@@ -54,6 +54,15 @@ class AlmacenSelfie(contexto: Context) {
         fichero(usuario).delete()
     }
 
+    /** El Bloque II guardaba los selfies en claro como <usuario>.jpg. */
+    internal fun borrarJpegHeredados() {
+        carpeta.listFiles { _, nombre -> nombre.endsWith(".jpg") }?.forEach { fichero ->
+            if (!fichero.delete() && fichero.exists()) {
+                Registro.w("AlmacenSelfie", "No se pudo retirar un selfie antiguo")
+            }
+        }
+    }
+
     /** Todos los selfies de este móvil, sea de quien sea (al cerrar o descartar la sesión). */
     fun borrarTodo() {
         carpeta.listFiles()?.forEach { it.delete() }
