@@ -6,7 +6,7 @@
 
 ## 1. Comprobar el paquete
 
-Usad `gymit-socio-3.0.apk` para la auditoría. Los APK `gymit-socio-3.0-prueba.apk` y `gymit-torno-3.0-prueba.apk` sirven para el recorrido contra el backend docente. Comprobad los archivos con `sha256sum -c SHA256SUMS.txt` (Linux) o `shasum -a 256 -c SHA256SUMS.txt` (macOS). En PowerShell, comparad `Get-FileHash .\gymit-socio-3.0.apk -Algorithm SHA256` con el hash de esta nota.
+Los APK `gymit-socio-3.0-prueba.apk` y `gymit-torno-3.0-prueba.apk` sirven para el recorrido contra el backend docente. Usad `gymit-socio-3.0.apk`, firmado por el grupo, para la auditoría. Comprobad los archivos con `sha256sum -c SHA256SUMS.txt` (Linux) o `shasum -a 256 -c SHA256SUMS.txt` (macOS). En PowerShell, comprobad cada APK con `Get-FileHash ARCHIVO.apk -Algorithm SHA256` y comparadlo con la entrada correspondiente de `SHA256SUMS.txt`.
 
 ## 2. Arrancar el backend
 
@@ -34,4 +34,8 @@ Desde la carpeta con los APK, consultad los seriales con `adb devices`. En **cad
 3. En el socio, abrid el detalle de una entrada, cerrad del todo la app y volved a abrirla. Debe pedir la huella. Comprobad también que podéis cerrar sesión.
 4. En un emulador limpio y recién reiniciado, instalad el APK firmado de publicación y abridlo desde el lanzador. Anotad el arranque por separado del recorrido de prueba.
 
-**Prueba independiente del paquete:** pendiente. Quien haga la prueba debe indicar nombre, fecha, commit o SHA-256, dispositivo y resultado. Debe ser otra persona distinta de quien redactó esta nota.
+**Prueba independiente del paquete** · Pendiente. La realiza una persona distinta de quien redactó la nota.
+
+**Nombre y fecha** ____________________ · **Dispositivo** ____________________
+
+**Commit o SHA-256** ____________________ · **Resultado del recorrido y del arranque** ____________________
