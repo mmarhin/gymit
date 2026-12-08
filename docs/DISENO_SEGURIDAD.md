@@ -262,6 +262,7 @@ Referencia de una compilación anterior del socio. Los tamaños se vuelven a med
 **Lo que la ofuscación no oculta** (medido decompilando el APK reducido):
 
 - `es.uma.seguridad.gymit.MainActivity` conserva su nombre (`mapping.txt`: se mapea sobre sí misma), porque el sistema la instancia por nombre desde el manifiesto. Además, R8 ha **integrado la medida de resiliencia dentro de `MainActivity`**: la comprobación está en la única clase con nombre legible. Ofuscar encarece entender el código, no encontrar la puerta.
+- `es.uma.seguridad.gymit.datos.BaseDatos` y `BaseDatos_Impl` también conservan su nombre: la regla 3 de `reglas.keep` conserva las subclases de `RoomDatabase`, que Room instancia por reflexión. Revelan que la caché local es Room y cómo se llama la clase.
 - Las cadenas siguen enteras: `https://localhost:8443/`, `gymit://entrada/{id}`, las rutas de la API (`api/dispositivo`...), los alias del Keystore (`gymit_sesion`, `gymit_pase`), los textos de la interfaz, la etiqueta `RESILIENCIA` y el resumen esperado del certificado.
 - Los nombres de los campos del JSON siguen legibles dentro de los serializadores generados, aunque las clases del modelo estén renombradas (`RespuestaLogin` → `ul2`).
 - `seeds.txt` lista 1 875 líneas de clases y miembros conservados.
@@ -288,7 +289,7 @@ Las versiones directas de Android están en el [catálogo Gradle](../gradle/libs
 | AndroidX Core y ProfileInstaller | Permiso de receptores dinámicos y receptor protegido por `DUMP` |
 | Media3, transitiva de CameraX | Declara `ACCESS_NETWORK_STATE` |
 | Compose y Material 3 | Interfaz de ambos APK |
-| `cryptography` (backend Python) | Verificación de firmas EC. El rango de instalación está en `backend/requirements.txt` y se documentará la versión utilizada al preparar el paquete |
+| `cryptography` (backend Python) | Verificación de firmas EC. Versión fija en `backend/requirements.txt` (`cryptography==51.0.1`, la probada con el backend) |
 
 ### 4.8 Lista de verificación
 
@@ -307,7 +308,7 @@ Las versiones directas de Android están en el [catálogo Gradle](../gradle/libs
 | No hay registros con información sensible en la versión publicada | Control revisado en código | Interceptor BASIC en depuración, tipo de error y diagnóstico de firma en publicación. Repetir logcat e indicar variante (4.4, 4.6) |
 | Las pantallas sensibles no aparecen en la vista de recientes | Aplicado a ambas apps | `VentanaSegura()` en pantallas sensibles del socio y del torno. Verificar recientes y capturas con los APK del paquete (4.4) |
 | El portapapeles y las notificaciones se han revisado, aunque sea para declarar que no aplican | Cumplido (no aplican) | Búsqueda con control positivo; ni portapapeles ni `SelectionContainer` ni notificaciones (4.4) |
-| Las dependencias tienen versión fija y están inventariadas | Verificado para Android | Catálogo con versiones fijas y consulta del árbol resuelto en 4.7. El backend declara su rango de Python aparte |
+| Las dependencias tienen versión fija y están inventariadas | Verificado para Android | Catálogo con versiones fijas y consulta del árbol resuelto en 4.7. El backend fija `cryptography` en `requirements.txt` |
 | La reducción de código está activa y cada regla de conservación tiene su motivo escrito | Cumplido | R8 en los dos módulos. Reglas justificadas en `reglas.keep` y medidas de referencia del socio en 4.5 |
 | La medida de resiliencia está documentada con su límite y con el tiempo medido | Documentada | Comprobación de firma, límite y tiempos de las copias de laboratorio (4.6) |
 

@@ -129,7 +129,15 @@ fun PuertaBiometrica(
                     if (cifrador != null) {
                         pedirHuellaConCifrador(
                             actividad, "Abrir Gymit", "Usa tu huella para entrar", cifrador,
-                            onCorrecta = { autorizado -> sesion.completarApertura(autorizado) },
+                            onCorrecta = { autorizado ->
+                                // Si era irrecuperable ya se ha descartado y se pasa al acceso;
+                                // si fue pasajero, la sesión sigue guardada y se puede reintentar
+                                if (!sesion.completarApertura(autorizado) &&
+                                    sesion.estado.value == SesionLocal.Estado.BLOQUEADA
+                                ) {
+                                    aviso = "No se ha podido abrir la sesión. Inténtalo de nuevo."
+                                }
+                            },
                             onFallo = { aviso = it }
                         )
                     }
